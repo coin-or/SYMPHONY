@@ -3820,6 +3820,15 @@ int add_col_cuts(lp_prob *p, OsiCuts *cutlist, int *bound_changes)
    LPdata       *lp_data = p->lp_data;
    var_desc **vars = lp_data->vars;
    const double big_bound = 1e25;
+   /* CglProbing replaces an infinite bound of an integer column with
+    * CGL_REASONABLE_INTEGER_BOUND (1.23456789e10) while it works, and its
+    * column cuts can return that value as an upper (or lower) bound. Taken
+    * as a real bound it is a "tightening" of an unbounded column, and Clp's
+    * dual simplex, warm started with ~80 such bounds in the LP, reported
+    * feasible node LPs as infeasible, so nodes holding the optimum were
+    * fathomed. Ignore column cut bounds of this size, as Cgl itself treats
+    * bounds of 1e10 or more as infinite. Dropping a column cut is safe. */
+   const double placeholder_bound = 1e10;
 
    num_col_cuts = cutlist->sizeColCuts();
    for (i=0; i<num_col_cuts; i++) {
@@ -3831,6 +3840,10 @@ int add_col_cuts(lp_prob *p, OsiCuts *cutlist, int *bound_changes)
       elements = const_cast<double *>(col_cut.lbs().getElements());
       for (j=0;j<col_cut.lbs().getNumElements();j++) {
          newb = elements[j];
+         if (newb <= -placeholder_bound) {
+            /* CglProbing's stand-in for an infinite bound, not a real one */
+            continue;
+         }
          if (newb > big_bound) {
             newb = big_bound;
          } else if (newb < -big_bound) {
@@ -3846,6 +3859,10 @@ int add_col_cuts(lp_prob *p, OsiCuts *cutlist, int *bound_changes)
       elements = const_cast<double *>(col_cut.ubs().getElements());
       for (j=0;j<col_cut.ubs().getNumElements();j++) {
          newb = elements[j];
+         if (newb >= placeholder_bound) {
+            /* CglProbing's stand-in for an infinite bound, not a real one */
+            continue;
+         }
          if (newb > big_bound) {
             newb = big_bound;
          } else if (newb < -big_bound) {
