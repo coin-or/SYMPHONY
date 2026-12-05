@@ -949,9 +949,14 @@ int sym_solve(sym_environment *env)
    if(termcode == PREP_INFEAS || termcode == PREP_UNBOUNDED ||
       termcode == PREP_SOLVED || termcode == PREP_NUMERIC_ERROR ||
       termcode == PREP_OTHER_ERROR){
-      
-      env->mip = env->orig_mip;
-      env->orig_mip = 0;      
+
+      if (env->orig_mip){
+	 env->mip = env->orig_mip;
+	 env->orig_mip = 0;
+      }else{
+	 /* preprocessing worked on the user's problem */
+	 prep_restore_rows(env->mip);
+      }
       
       if(termcode == PREP_INFEAS){
 	 if (env->par.verbosity >= -1 ){
@@ -1304,8 +1309,13 @@ int sym_solve(sym_environment *env)
       
       free_tm(tm);
 
+      if (!env->orig_mip){
+	 /* preprocessing worked on the user's problem */
+	 prep_restore_rows(env->mip);
+      }
+
       env->termcode = termcode;
-      
+
       return(termcode);
    }
    
@@ -1713,11 +1723,13 @@ int sym_solve(sym_environment *env)
       
 #ifndef USE_SYM_APPLICATION
    
-   if(env->par.prep_par.level > 0){
-      if(env->orig_mip){
-	 env->mip = env->orig_mip;
-	 env->orig_mip = 0;
-      }
+   if(env->par.prep_par.level > 0 && env->orig_mip){
+      env->mip = env->orig_mip;
+      env->orig_mip = 0;
+   }else{
+      /* With level <= 2, preprocessing worked on the user's problem: turn
+	 its >= rows back from the <= rows it made of them */
+      prep_restore_rows(env->mip);
    }
 
 #endif
@@ -6648,7 +6660,7 @@ int sym_get_dual_pruned(sym_environment *env, double ** dual_pieces,
 	    //set the objective
 	    dual_pieces[0][0] =  env->warm_start->rootnode->lower_bound;
 	    for(i=0; i<env->mip->m; i++){ 
-	       dual_pieces[0][i+1]=
+	       dual_pieces[0][i+1]= tree_row_sign(env->mip, i)*
 		  env->warm_start->rootnode->duals[i];
 	    }	    
 	  } else { 

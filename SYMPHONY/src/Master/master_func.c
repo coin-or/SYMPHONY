@@ -3644,8 +3644,14 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
 	 always initialized */
       mip_copy->mip_inf = 0;
       mip->cru_vars = 0;
-      mip->orig_sense = 0;
       mip->orig_ind = 0;
+      /* copied, not moved to the copy: tree_row_sign() needs it in both */
+      if (mip->orig_sense && mip->m){
+	 mip_copy->orig_sense = (char *) malloc(CSIZE * mip->m);
+	 memcpy(mip_copy->orig_sense, mip->orig_sense, CSIZE * mip->m);
+      }else{
+	 mip_copy->orig_sense = 0;
+      }
       if (mip->row_matbeg){
 	 mip_copy->row_matbeg  = (int *) malloc(ISIZE * (mip_copy->m + 1));
 	 mip_copy->row_matind = (int *)    malloc(ISIZE*mip_copy->nz);
@@ -3964,8 +3970,21 @@ sym_environment *create_copy_environment (sym_environment *env)
 #endif
    
    return(env_copy);
-}   
+}
 /*===========================================================================*/
+/*===========================================================================*\
+ * Preprocessing turns >= rows into <= rows (prep_fill_row_ordered()) before
+ * the tree is built, so the duals and rays stored in the tree belong to the
+ * <= rows. After the solve, the user's problem has its >= rows again (see
+ * prep_restore_rows()). Return the factor (-1 or 1) that turns a stored
+ * dual or ray entry of a row into that of the user's row.
+\*===========================================================================*/
+
+double tree_row_sign(MIPdesc *mip, int row)
+{
+   return(mip->orig_sense && mip->orig_sense[row] == 'G' ? -1.0 : 1.0);
+}
+
 /*===========================================================================*/
 //Anahita
 void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
@@ -4017,7 +4036,8 @@ void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 	       dual_pieces[*cur_piece_no] [0] = child->intcpt; //buildCpx
 	       //dual_pieces[*cur_piece_no] [0] = child->lower_bound;//buildCpx-3
 	       for (j = 0; j < mip->m; j++){
-		  dual_pieces[*cur_piece_no][j+1] = child->duals[j];
+		  dual_pieces[*cur_piece_no][j+1] =
+		     tree_row_sign(mip, j)*child->duals[j];
 	       }
 	       //increment
 	       (*cur_piece_no)++;
@@ -4047,7 +4067,8 @@ void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 	       
 	       dual_pieces[*cur_piece_no] [0] = Lambda*child->intcpt;
 	       for (j = 0; j < mip->m; j++){
-	       	  dual_pieces[*cur_piece_no][j+1] = 99999*Lambda*child->rays[j];
+	       	  dual_pieces[*cur_piece_no][j+1] =
+		     tree_row_sign(mip, j)*99999*Lambda*child->rays[j];
 	       }
 	       //increment
 	       (*cur_piece_no)++;
@@ -4154,7 +4175,7 @@ double get_lb_for_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath,
       node->C_LP = node->lower_bound;
 #ifdef CHECK_DUAL_SOLUTION
       for (i = 0; i < mip->m; i++){
-	 lb += node->duals[i]*mip->rhs[i];
+	 lb += tree_row_sign(mip, i)*node->duals[i]*mip->rhs[i];
       }
       for (i = 0; i < mip->n; i++){
 	 if (node->dj[i] >= 0){
@@ -4262,7 +4283,8 @@ double get_lb_for_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath,
 	 }
       }
       for (i = 0; i < rhs_cnt; i++){ 
-	 node->C_LP += node->duals[new_rhs_ind[i]]*
+	 node->C_LP += tree_row_sign(mip, new_rhs_ind[i])*
+	    node->duals[new_rhs_ind[i]]*
 	    (new_rhs_val[i] - mip->rhs[new_rhs_ind[i]]);
       }
       node->B_IP = node->C_LP;
