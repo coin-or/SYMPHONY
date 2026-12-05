@@ -5587,13 +5587,13 @@ int sym_get_int_param(sym_environment *env, const char *key, int *value)
       return(0);
    }
    else if (strcmp(key, "sensitivity_bounds") == 0 ||
-	    strcmp(key, "TM_sensitivity_analysis") == 0 ){
-      *value = tm_par->sensitivity_analysis;
+	    strcmp(key, "TM_sensitivity_bounds") == 0 ){
+      *value = tm_par->sensitivity_bounds;
       return(0);
    }
    else if (strcmp(key, "sensitivity_rhs") == 0 ||
 	    strcmp(key, "TM_sensitivity_rhs") == 0 ){
-      *value = tm_par->sensitivity_analysis;
+      *value = tm_par->sensitivity_rhs;
       return(0);
    }else if (strcmp(key, "output_mode") == 0 ||
 	    strcmp(key, "TM_output_mode") == 0){
