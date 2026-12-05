@@ -906,6 +906,19 @@ SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
 	 printf("branch_on_cuts. Turning it off.\n");
       }
       env->par.lp_par.should_use_rel_br = FALSE;
+#ifdef SENSITIVITY_ANALYSIS
+   }else if (env->par.tm_par.sensitivity_bounds ||
+	     env->par.tm_par.sensitivity_rhs){
+      /* Reliability branching doesn't keep the reduced costs and duals of
+       * the children it creates, which the tree manager stores in them for
+       * sensitivity analysis (strong branching does). */
+      if (env->par.lp_par.should_use_rel_br == TRUE &&
+	  env->par.verbosity >= 0){
+	 printf("Warning: reliability branching can not be used with ");
+	 printf("sensitivity_bounds or sensitivity_rhs. Turning it off.\n");
+      }
+      env->par.lp_par.should_use_rel_br = FALSE;
+#endif
    }else if (env->par.lp_par.should_use_rel_br == -1){
       if (env->par.tm_par.max_active_nodes > 2){
 	 env->par.lp_par.should_use_rel_br = FALSE;
