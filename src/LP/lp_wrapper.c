@@ -1367,6 +1367,10 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
       if (!p->par.multi_criteria){
 	 display_lp_solution_u(p, DISP_FEAS_SOLUTION);
       }
+      /* The pool is shared by the LP threads: adding a solution can delete
+	 the worst one and shift the others, so it must not overlap with
+	 another thread's update or read (see lp_heuristics.c). */
+#pragma omp critical (solution_pool)
       sp_add_solution(p,cnt,indices,values,true_objval+p->mip->obj_offset,
 		      p->bc_index);
 #else
