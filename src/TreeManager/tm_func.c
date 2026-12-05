@@ -4105,11 +4105,14 @@ int tighten_root_bounds(tm_prob *tm)
       cnt = 0;
       for (j=0; j<rc->cnt[i]; j++) {
          max_change = gap/dj[j];
-         if (max_change > 0 && max_change < ub[j]-lb[j]){
+         /* as in tighten_bounds(): only from a finite bound */
+         if (max_change > 0 && lb[j] > -SYM_INFINITY &&
+             max_change < ub[j]-lb[j]){
             ind[cnt] = saved_ind[j];
             lu[cnt] = 'U';
             bd[cnt++] = floor(lb[j] + max_change);
-         }else if (max_change < 0 && max_change > lb[j] - ub[j]){
+         }else if (max_change < 0 && ub[j] < SYM_INFINITY &&
+                   max_change > lb[j] - ub[j]){
             ind[cnt] = saved_ind[j];
             lu[cnt] = 'L';
             bd[cnt++] = ceil(ub[j] + max_change);
