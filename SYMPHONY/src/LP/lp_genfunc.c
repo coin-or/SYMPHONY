@@ -334,6 +334,7 @@ int fathom_branch(lp_prob *p)
       } else {
 	 termcode = dual_simplex(lp_data, &iterd);
       }
+      p->objval = lp_data->objval;
       if (p->bc_index < 1 && p->iter_num < 2) {
 	 p->root_objval = lp_data->objval;
          if (p->par.should_reuse_lp == TRUE) {
