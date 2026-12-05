@@ -442,13 +442,20 @@ int create_subproblem_u(lp_prob *p)
    if (maxn  < lp_data->n)  maxn  = lp_data->n;
    if (maxnz < lp_data->nz) maxnz = lp_data->nz;
 
+   int old_maxn = lp_data->maxn;
    size_lp_arrays(lp_data, FALSE, TRUE, maxm, maxn, maxnz);
    
    /* generate the random hash. useful for checking duplicacy of cuts and 
     * solutions from feasibility pump
     */
 
-   if (p->par.is_userind_in_order == FALSE || p->bc_index == 0) {
+   /* size_lp_arrays() allocates random_hash anew (without copying it) when
+    * it needs room for more columns, so generate it again then too.
+    * Otherwise the cut hashes in check_and_add_cgl_cuts() are computed from
+    * uninitialized memory, and sorting them (they can be NaN) can make
+    * std::sort write outside the array and corrupt the heap. */
+   if (p->par.is_userind_in_order == FALSE || p->bc_index == 0 ||
+       lp_data->maxn != old_maxn) {
       darray = lp_data->random_hash;
       for (i=0; i<lp_data->n; i++) {
          darray[i] = CoinDrand48();
@@ -1360,6 +1367,10 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
       if (!p->par.multi_criteria){
 	 display_lp_solution_u(p, DISP_FEAS_SOLUTION);
       }
+      /* The pool is shared by the LP threads: adding a solution can delete
+	 the worst one and shift the others, so it must not overlap with
+	 another thread's update or read (see lp_heuristics.c). */
+#pragma omp critical (solution_pool)
       sp_add_solution(p,cnt,indices,values,true_objval+p->mip->obj_offset,
 		      p->bc_index);
 #else

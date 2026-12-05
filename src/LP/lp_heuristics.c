@@ -2409,6 +2409,7 @@ int ds_fix_vars(lp_prob *p, LPdata *diving_lp, double *x,
 	 }
 	 min_obj = fabs(min_obj);
 	 
+#pragma omp critical (solution_pool)
 	 for(i = 0; i < sp->num_solutions; i++){
 	   sol = sp->solutions[i];
 	   memset(feas_sol, 0, DSIZE*n);
@@ -4411,6 +4412,7 @@ int restricted_search(lp_prob *p, double *solutionValue, double *colSolution,
 #else
     sp_desc *sp = NULL;
 #endif
+#pragma omp critical (solution_pool)
     if(sp && sp->num_solutions > 1){	    
       feas_sol_cnt += sp->num_solutions;
       sp_solution *sol;
