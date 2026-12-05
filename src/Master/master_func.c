@@ -1021,14 +1021,46 @@ void ws_free_subtree(sym_environment *env, bc_node *root, int change_type, int c
 
 /*===========================================================================*/
 /*===========================================================================*/
+/* A solution stored in a leaf of the warm-start tree becomes the incumbent if
+ * it is feasible for the CURRENT data (bounds, integrality and all rows) and
+ * better than the incumbent. sym_warm_solve() calls update_tree_bound() once
+ * for each kind of change, and the first pass consumes the stored solutions
+ * (check_better_solution() frees them), so checking only what that pass's
+ * change touches -- only the bounds for COL_BOUNDS_CHANGED, only the rows for
+ * RHS_CHANGED, nothing for OBJ_COEFF_CHANGED -- accepted solutions that violate
+ * the other changes, and the warm solve then pruned the optimum against them. */
+static int ws_accept_stored_solution(sym_environment *env, bc_node *root)
+{
+   lp_sol sol;
+   int i, accept = FALSE;
+   double *colsol = (double *) calloc(env->mip->n, DSIZE);
+
+   memset(&sol, 0, sizeof(lp_sol));
+   for (i = 0; i < root->sol_size; i++){
+      colsol[root->sol_ind[i]] = root->sol[i];
+   }
+   if (check_solution(env, &sol, colsol) &&
+       (!env->has_ub || sol.objval < env->ub)){
+      if (!env->has_ub){
+         env->has_ub = TRUE;
+         env->best_sol.has_sol = TRUE;
+      }
+      env->ub = env->best_sol.objval = sol.objval;
+      accept = TRUE;
+   }
+   FREE(colsol);
+   return(accept);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
 void check_better_solution(sym_environment * env, bc_node *root, int delete_node,
 			   int change_type){
  
-   int i, j, new_solution = FALSE;
-   double upper_bound = 0.0, lpetol = 9.9999999999999995e-07, valuesi=0;
+   int i, new_solution = FALSE;
+   double lpetol = 9.9999999999999995e-07, valuesi=0;
    double obj[2] = {0.0, 0.0}, gamma, tau, objval;
-   int *matbeg, *matind;
-   double *rowact = NULL, *matval, *colsol = NULL; 
    int feasible = TRUE;
 
 
@@ -1057,23 +1089,7 @@ void check_better_solution(sym_environment * env, bc_node *root, int delete_node
    if(feasible){
       if(change_type == OBJ_COEFF_CHANGED || change_type == COLS_ADDED){
 	 if(!env->par.mc_warm_start){
-	    for(i = 0; i<root->sol_size; i++){
-	       upper_bound += mip->obj[root->sol_ind[i]] * root->sol[i];
-	    }	    	       
-	    if((env->has_ub && 
-		upper_bound<env->ub)||
-	       !env->has_ub){
-	       
-	       if(!env->has_ub){
-		  env->has_ub = TRUE;
-		  best_sol->has_sol = TRUE;
-	       }
-	       
-	       env->ub = upper_bound;
-	       best_sol->objval = upper_bound;
-	       new_solution = true;
-	    }
-	 
+	    new_solution = ws_accept_stored_solution(env, root);
 	 } else {
 	    
 	    gamma = env->par.lp_par.mc_gamma;
@@ -1106,98 +1122,9 @@ void check_better_solution(sym_environment * env, bc_node *root, int delete_node
 	    }
 	 }    
       }else if(change_type == RHS_CHANGED){
-	 
-	 colsol = (double*)calloc(env->mip->n, DSIZE);
-	 rowact = (double*) calloc(env->mip->m, DSIZE);
-	 matbeg = env->mip->matbeg;
-	 matval = env->mip->matval;
-	 matind = env->mip->matind;
-	 
-	 for(i = 0; i<root->sol_size; i++){
-	    upper_bound += mip->obj[root->sol_ind[i]] * root->sol[i];
-	    colsol[root->sol_ind[i]] = root->sol[i];
-	 }   
-	 
-	 for(i = 0; i < env->mip->n; i++){
-	    for(j = matbeg[i]; j<matbeg[i+1]; j++){
-	       rowact[matind[j]] += matval[j] * colsol[i];
-	    }
-	 }	 
-	 
-	 for(i = 0; i < env->mip->m; i++){
-	    switch(env->mip->sense[i]){
-	     case 'L': 
-		if (rowact[i] > env->mip->rhs[i] + lpetol)
-		   feasible = FALSE;
-		break;
-	     case 'G':
-		if (rowact[i] < env->mip->rhs[i] - lpetol)
-		   feasible = FALSE;
-		break;
-	     case 'E':
-		if (!((rowact[i] > env->mip->rhs[i] - lpetol) && 
-		      (rowact[i] < env->mip->rhs[i] + lpetol)))
-		   feasible = FALSE;
-		break;
-	     case 'R':
-		if (rowact[i] > env->mip->rhs[i] + lpetol || 
-		    rowact[i] < env->mip->rhs[i] - env->mip->rngval[i] - lpetol)
-		   feasible = FALSE;
-		break;
-	     case 'N':
-	     default:
-		break;
-	    }
-	    
-	    if (!feasible) 
-	       break;
-	 }
-	 
-	 if(feasible) {
-	    if((env->has_ub && 
-		upper_bound<env->ub)||
-	    !env->has_ub){
-	       
-	       if(!env->has_ub){
-		  env->has_ub = TRUE;
-		  best_sol->has_sol = TRUE;
-	       }
-	       
-               env->ub = upper_bound;
-               best_sol->objval = upper_bound;
-               new_solution = true;
-	    }
-	 }
+	 new_solution = ws_accept_stored_solution(env, root);
       }else if(change_type == COL_BOUNDS_CHANGED){
-	 
-	 colsol = (double*)calloc(env->mip->n, DSIZE);
-	 
-	 for(i = 0; i<root->sol_size; i++){
-	    upper_bound += mip->obj[root->sol_ind[i]] * root->sol[i];
-	    colsol[root->sol_ind[i]] = root->sol[i];
-	 }
-	 
-	 for(i = 0; i < env->mip->n; i++){
-	    if ((colsol[i] < env->mip->lb[i] - lpetol) || 
-		(colsol[i] > env->mip->ub[i] + lpetol))
-	       feasible = FALSE;
-	 }
-	 
-	 if(feasible) {
-	    if((env->has_ub && 
-		upper_bound < env->ub)||
-	       !env->has_ub){
-	       
-	       if(!env->has_ub){
-		  env->has_ub = TRUE;
-		  best_sol->has_sol = TRUE;
-	       }
-	       
-	       env->ub = upper_bound;
-	       best_sol->objval = upper_bound;
-	       new_solution = true;
-	    }
-	 }
+	 new_solution = ws_accept_stored_solution(env, root);
       }
    }
 
@@ -1223,8 +1150,6 @@ void check_better_solution(sym_environment * env, bc_node *root, int delete_node
 	 //	 memcpy(best_sol->xval, root->sol, DSIZE* root->sol_size);   
       //}
    }  
-   FREE(rowact);
-   FREE(colsol);
    FREE(root->sol);
    FREE(root->sol_ind);
 #endif
