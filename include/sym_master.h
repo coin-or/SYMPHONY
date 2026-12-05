@@ -152,6 +152,7 @@ warm_start_desc *create_copy_warm_start PROTO((warm_start_desc * ws));
 MIPdesc *create_copy_mip_desc PROTO((MIPdesc *mip));
 sym_environment *create_copy_environment PROTO((sym_environment *env));
 
+double tree_row_sign PROTO((MIPdesc *mip, int row));
 //Anahita
 void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 			       double ** dual_pieces, int *num_pieces,
