@@ -207,7 +207,10 @@ void tighten_bounds(lp_prob *p)
 	       continue;
 	    }
 	    max_change = gap/dj[i];
-	    if (max_change > 0 && max_change < ub[i] - lb[i]){
+	    /* The new bound is computed from the opposite one, which must be
+	       finite: lb + max_change is still -infinity for a free column */
+	    if (max_change > 0 && lb[i] > -SYM_INFINITY &&
+		max_change < ub[i] - lb[i]){
 	       if (lp_data->nf_status & NF_CHECK_NOTHING){
 		  status[i] ^= NOT_FIXED__PERM_LB__SWITCH;
 		  perm_lb_vars++;
@@ -226,7 +229,8 @@ void tighten_bounds(lp_prob *p)
 		  p->vars_deletable++;
 		  delstat[i] = 1;
 	       }
-	    }else if (max_change < 0 && max_change > lb[i] - ub[i]){
+	    }else if (max_change < 0 && ub[i] < SYM_INFINITY &&
+		      max_change > lb[i] - ub[i]){
 	       if (lp_data->nf_status & NF_CHECK_NOTHING){
 		  status[i] ^= NOT_FIXED__PERM_UB__SWITCH;
 		  perm_ub_vars++;
@@ -1183,11 +1187,14 @@ int tighten_root_bounds(lp_prob *p)
       cnt = 0;
       for (j=0; j<rc->cnt[i]; j++) {
          max_change = gap/dj[j];
-         if (max_change > 0 && max_change < ub[j]-lb[j]){
+         /* as in tighten_bounds(): only from a finite bound */
+         if (max_change > 0 && lb[j] > -SYM_INFINITY &&
+             max_change < ub[j]-lb[j]){
             ind[cnt] = saved_ind[j];
             lu[cnt] = 'U';
             bd[cnt++] = floor(lb[j] + max_change);
-         }else if (max_change < 0 && max_change > lb[j] - ub[j]){
+         }else if (max_change < 0 && ub[j] < SYM_INFINITY &&
+                   max_change > lb[j] - ub[j]){
             ind[cnt] = saved_ind[j];
             lu[cnt] = 'L';
             bd[cnt++] = ceil(ub[j] + max_change);
