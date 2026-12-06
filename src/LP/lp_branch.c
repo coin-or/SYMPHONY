@@ -711,7 +711,9 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 #endif
 
       if(cand_num > 1 && !p->par.disable_obj && !p->par.rs_mode_enabled){
-	if(p->par.use_hot_starts && !p->par.branch_on_cuts){ 
+	/* no hot starts with sensitivity analysis: see below */
+	if(p->par.use_hot_starts && !p->par.branch_on_cuts &&
+	   !p->par.sensitivity_analysis){
 	  should_use_hot_starts = TRUE;	    
 	}else{
 	  should_use_hot_starts = FALSE;
@@ -1499,7 +1501,15 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 #ifdef __OSI_CLP__
       lp_data->si->setupForRepeatedUse(2,0);
 #endif
-      if (p->par.use_hot_starts && !p->par.branch_on_cuts) {
+      /* With sensitivity analysis, the duals and reduced costs of the
+	 strong branching LPs are stored with the children (and the
+	 intercepts are computed from them). The duals OsiClp returns after
+	 solveFromHotStart() are often not a dual solution of the LP (they
+	 are dual infeasible, or their dual objective is not the LP value;
+	 the primal solution is right), which makes the sensitivity analysis
+	 bounds invalid. So solve these LPs without hot starts. */
+      if (p->par.use_hot_starts && !p->par.branch_on_cuts &&
+	  !p->par.sensitivity_analysis) {
 	 should_use_hot_starts = TRUE;
       } else {
 	 should_use_hot_starts = FALSE;
