@@ -1776,6 +1776,13 @@ int add_bound_changes_to_desc(node_desc *desc, lp_prob *p)
       }
    }
    if (num_bnd_changes>0) {
+      /* Replace the bound changes str_br_bound_changes() may have stored */
+      if (desc->bnd_change) {
+         FREE(desc->bnd_change->index);
+         FREE(desc->bnd_change->lbub);
+         FREE(desc->bnd_change->value);
+         FREE(desc->bnd_change);
+      }
       bnd_change = desc->bnd_change = (bounds_change_desc *) 
          calloc (1, sizeof(bounds_change_desc));
       bnd_change->num_changes = num_bnd_changes;
