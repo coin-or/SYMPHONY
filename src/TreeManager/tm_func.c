@@ -379,6 +379,9 @@ int solve(tm_prob *tm)
             now = wall_clock(NULL);
 	    if (tm->stat.analyzed>tm->active_node_num &&
 		tm->has_ub && tm->par.tighten_root_bounds){
+	       /* The other threads read the root's bound changes in
+		  send_active_node() while this one changes them */
+#pragma omp critical (root_bounds)
 	       tighten_root_bounds(tm);
 	    }
 	    //printf("%f %f %f\n", now, then2, timeout2); 

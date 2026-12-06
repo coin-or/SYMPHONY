@@ -420,7 +420,14 @@ void send_active_node(tm_prob *tm, bc_node *node, int colgen_strat,
       bpath->sos_ind = bobj->sos_ind[j];
       
       /* copy changes in variable bounds from each node above this node */
-      merge_bound_changes(&bnd_change, path[i]->desc.bnd_change);
+      if (i == 0){
+	 /* tighten_root_bounds() may change the root's bound changes (in the
+	    master thread) */
+#pragma omp critical (root_bounds)
+	 merge_bound_changes(&bnd_change, path[i]->desc.bnd_change);
+      }else{
+	 merge_bound_changes(&bnd_change, path[i]->desc.bnd_change);
+      }
       /*
       if (path[i]->desc.bnd_change) {
          printf("size = %d\n",path[i]->desc.bnd_change->num_changes);
