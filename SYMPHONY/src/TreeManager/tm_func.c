@@ -1614,7 +1614,8 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
          desc->nf_status = node->desc.nf_status;
          
 #ifdef SENSITIVITY_ANALYSIS
-         if (tm->par.sensitivity_analysis && 
+         /* duals is NULL if the LP process didn't keep them */
+         if (tm->par.sensitivity_analysis && bobj->duals &&
              action[i] != PRUNE_THIS_CHILD_INFEASIBLE){
             child->duals = bobj->duals[i];
             bobj->duals[i] = 0;
