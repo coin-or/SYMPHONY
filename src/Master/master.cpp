@@ -7629,8 +7629,7 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
       return(0);
    }else if (strcmp(key, "tighten_root_bounds") == 0 ||
 	    strcmp(key, "TM_tighten_root_bounds") == 0){
-      READ_INT_PAR(tm_par->find_first_feasible);
-      lp_par->find_first_feasible = tm_par->find_first_feasible;
+      READ_INT_PAR(tm_par->tighten_root_bounds);
       return(0);
    }
 
