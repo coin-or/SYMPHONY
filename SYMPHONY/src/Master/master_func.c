@@ -4551,13 +4551,13 @@ double check_feasibility_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath
    lp_data->tmp.d = (double*) calloc(mip->m, DSIZE);
 
    change_rhs(lp_data, rhs_cnt, new_rhs_ind, new_rhs_val);
+   /* change_lb()/change_ub(), so that a column can get a new lower and a
+      new upper bound */
    for (i = 0; i < lb_cnt; i++){
-      change_lbub(lp_data, new_lb_ind[i],
-		  new_lb_val[i], mip->lb[new_lb_ind[i]]);
+      change_lb(lp_data, new_lb_ind[i], new_lb_val[i]);
    }
    for (i = 0; i < ub_cnt; i++){
-      change_lbub(lp_data, new_ub_ind[i],
-		  mip->lb[new_ub_ind[i]], new_ub_val[i]);
+      change_ub(lp_data, new_ub_ind[i], new_ub_val[i]);
    }
    
    //add the branching changes
