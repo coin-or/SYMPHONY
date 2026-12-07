@@ -1900,7 +1900,19 @@ int sym_warm_solve(sym_environment *env)
 		  printf("column bound changes when cuts exist unless the\n");
 		  printf("problem is binary\n");
 		  return(FUNCTION_TERMINATED_ABNORMALLY);
-	       } 
+	       }
+	       /* With reduced cost fixing on, CglProbing uses the cutoff (see
+		  probing_using_objective()), and other cuts can be generated
+		  at nodes whose bounds reduced cost fixing tightened. Such
+		  cuts are valid only for solutions better than the old
+		  incumbent, and they stay in the tree. */
+	       if(env->par.lp_par.cgl.generate_cgl_cuts &&
+		  env->par.lp_par.do_reduced_cost_fixing){
+		  printf("sym_warm_solve(): SYMPHONY can not resolve for\n");
+		  printf("column bound changes when cuts exist and reduced\n");
+		  printf("cost fixing is on\n");
+		  return(FUNCTION_TERMINATED_ABNORMALLY);
+	       }
 	    } else if (change_type == RHS_CHANGED){
 	       if(env->par.lp_par.cgl.generate_cgl_cuts){ 
 		  printf("sym_warm_solve(): SYMPHONY can not resolve for\n");
