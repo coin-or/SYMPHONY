@@ -31,6 +31,8 @@ typedef struct FP_VARS {
    char          is_int;
    int           xplus;
    int           xminus;
+   int           xplus_row;     /* the first of the two rows that bound
+                                   xplus (general integers) */
 }FPvars;
 
 typedef struct FP_DATA {
@@ -41,6 +43,7 @@ typedef struct FP_DATA {
    int           m;             /* no. of constraints in pumping lp */
    int           iter;
    int           numNonBinInts;
+   char          bin_only;      /* general integers are continuous */
    int           numInts;
    int          *index_list;
    int         **x_bar_ind;     /* array containing previous x_bars */
@@ -87,6 +90,10 @@ int fp_should_call_fp(lp_prob *p, int branching, int *should_call,
 int fp_add_obj_row(LPdata *new_lp_data, int n, const double *obj, double rhs);
 int fp_can_sos_var_fix(lp_prob *p, FPdata *fp_data, int ind, int *filled_row_count);
 int fp_fix_sos_var(lp_prob *p, FPdata *fp_data, int ind);
+
+/* feasibility jump */
+int feasibility_jump PROTO((lp_prob *p, double *solution_value,
+			    double *better_solution));
 
 /* rounding */
 int round_solution PROTO((lp_prob *p, LPdata *lp_data, double *solution_value, 

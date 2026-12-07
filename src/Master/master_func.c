@@ -573,6 +573,7 @@ int resolve_node(sym_environment *env, bc_node *node)
       FREE(desc);
    }
    node->lower_bound = lp_data->objval;
+   FREE(lp_data->rows);
    free_lp_arrays(lp_data);
    close_lp_solver(lp_data);  
    FREE(lp_data);
@@ -1021,14 +1022,46 @@ void ws_free_subtree(sym_environment *env, bc_node *root, int change_type, int c
 
 /*===========================================================================*/
 /*===========================================================================*/
+/* A solution stored in a leaf of the warm-start tree becomes the incumbent if
+ * it is feasible for the CURRENT data (bounds, integrality and all rows) and
+ * better than the incumbent. sym_warm_solve() calls update_tree_bound() once
+ * for each kind of change, and the first pass consumes the stored solutions
+ * (check_better_solution() frees them), so checking only what that pass's
+ * change touches -- only the bounds for COL_BOUNDS_CHANGED, only the rows for
+ * RHS_CHANGED, nothing for OBJ_COEFF_CHANGED -- accepted solutions that violate
+ * the other changes, and the warm solve then pruned the optimum against them. */
+static int ws_accept_stored_solution(sym_environment *env, bc_node *root)
+{
+   lp_sol sol;
+   int i, accept = FALSE;
+   double *colsol = (double *) calloc(env->mip->n, DSIZE);
+
+   memset(&sol, 0, sizeof(lp_sol));
+   for (i = 0; i < root->sol_size; i++){
+      colsol[root->sol_ind[i]] = root->sol[i];
+   }
+   if (check_solution(env, &sol, colsol) &&
+       (!env->has_ub || sol.objval < env->ub)){
+      if (!env->has_ub){
+         env->has_ub = TRUE;
+         env->best_sol.has_sol = TRUE;
+      }
+      env->ub = env->best_sol.objval = sol.objval;
+      accept = TRUE;
+   }
+   FREE(colsol);
+   return(accept);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
 void check_better_solution(sym_environment * env, bc_node *root, int delete_node,
 			   int change_type){
  
-   int i, j, new_solution = FALSE;
-   double upper_bound = 0.0, lpetol = 9.9999999999999995e-07, valuesi=0;
+   int i, new_solution = FALSE;
+   double lpetol = 9.9999999999999995e-07, valuesi=0;
    double obj[2] = {0.0, 0.0}, gamma, tau, objval;
-   int *matbeg, *matind;
-   double *rowact = NULL, *matval, *colsol = NULL; 
    int feasible = TRUE;
 
 
@@ -1057,23 +1090,7 @@ void check_better_solution(sym_environment * env, bc_node *root, int delete_node
    if(feasible){
       if(change_type == OBJ_COEFF_CHANGED || change_type == COLS_ADDED){
 	 if(!env->par.mc_warm_start){
-	    for(i = 0; i<root->sol_size; i++){
-	       upper_bound += mip->obj[root->sol_ind[i]] * root->sol[i];
-	    }	    	       
-	    if((env->has_ub && 
-		upper_bound<env->ub)||
-	       !env->has_ub){
-	       
-	       if(!env->has_ub){
-		  env->has_ub = TRUE;
-		  best_sol->has_sol = TRUE;
-	       }
-	       
-	       env->ub = upper_bound;
-	       best_sol->objval = upper_bound;
-	       new_solution = true;
-	    }
-	 
+	    new_solution = ws_accept_stored_solution(env, root);
 	 } else {
 	    
 	    gamma = env->par.lp_par.mc_gamma;
@@ -1106,98 +1123,9 @@ void check_better_solution(sym_environment * env, bc_node *root, int delete_node
 	    }
 	 }    
       }else if(change_type == RHS_CHANGED){
-	 
-	 colsol = (double*)calloc(env->mip->n, DSIZE);
-	 rowact = (double*) calloc(env->mip->m, DSIZE);
-	 matbeg = env->mip->matbeg;
-	 matval = env->mip->matval;
-	 matind = env->mip->matind;
-	 
-	 for(i = 0; i<root->sol_size; i++){
-	    upper_bound += mip->obj[root->sol_ind[i]] * root->sol[i];
-	    colsol[root->sol_ind[i]] = root->sol[i];
-	 }   
-	 
-	 for(i = 0; i < env->mip->n; i++){
-	    for(j = matbeg[i]; j<matbeg[i+1]; j++){
-	       rowact[matind[j]] += matval[j] * colsol[i];
-	    }
-	 }	 
-	 
-	 for(i = 0; i < env->mip->m; i++){
-	    switch(env->mip->sense[i]){
-	     case 'L': 
-		if (rowact[i] > env->mip->rhs[i] + lpetol)
-		   feasible = FALSE;
-		break;
-	     case 'G':
-		if (rowact[i] < env->mip->rhs[i] - lpetol)
-		   feasible = FALSE;
-		break;
-	     case 'E':
-		if (!((rowact[i] > env->mip->rhs[i] - lpetol) && 
-		      (rowact[i] < env->mip->rhs[i] + lpetol)))
-		   feasible = FALSE;
-		break;
-	     case 'R':
-		if (rowact[i] > env->mip->rhs[i] + lpetol || 
-		    rowact[i] < env->mip->rhs[i] - env->mip->rngval[i] - lpetol)
-		   feasible = FALSE;
-		break;
-	     case 'N':
-	     default:
-		break;
-	    }
-	    
-	    if (!feasible) 
-	       break;
-	 }
-	 
-	 if(feasible) {
-	    if((env->has_ub && 
-		upper_bound<env->ub)||
-	    !env->has_ub){
-	       
-	       if(!env->has_ub){
-		  env->has_ub = TRUE;
-		  best_sol->has_sol = TRUE;
-	       }
-	       
-               env->ub = upper_bound;
-               best_sol->objval = upper_bound;
-               new_solution = true;
-	    }
-	 }
+	 new_solution = ws_accept_stored_solution(env, root);
       }else if(change_type == COL_BOUNDS_CHANGED){
-	 
-	 colsol = (double*)calloc(env->mip->n, DSIZE);
-	 
-	 for(i = 0; i<root->sol_size; i++){
-	    upper_bound += mip->obj[root->sol_ind[i]] * root->sol[i];
-	    colsol[root->sol_ind[i]] = root->sol[i];
-	 }
-	 
-	 for(i = 0; i < env->mip->n; i++){
-	    if ((colsol[i] < env->mip->lb[i] - lpetol) || 
-		(colsol[i] > env->mip->ub[i] + lpetol))
-	       feasible = FALSE;
-	 }
-	 
-	 if(feasible) {
-	    if((env->has_ub && 
-		upper_bound < env->ub)||
-	       !env->has_ub){
-	       
-	       if(!env->has_ub){
-		  env->has_ub = TRUE;
-		  best_sol->has_sol = TRUE;
-	       }
-	       
-	       env->ub = upper_bound;
-	       best_sol->objval = upper_bound;
-	       new_solution = true;
-	    }
-	 }
+	 new_solution = ws_accept_stored_solution(env, root);
       }
    }
 
@@ -1223,8 +1151,6 @@ void check_better_solution(sym_environment * env, bc_node *root, int delete_node
 	 //	 memcpy(best_sol->xval, root->sol, DSIZE* root->sol_size);   
       //}
    }  
-   FREE(rowact);
-   FREE(colsol);
    FREE(root->sol);
    FREE(root->sol_ind);
 #endif
@@ -1950,8 +1876,14 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
 	 always initialized */
       mip_copy->mip_inf = 0;
       mip->cru_vars = 0;
-      mip->orig_sense = 0;
       mip->orig_ind = 0;
+      /* copied, not moved to the copy: tree_row_sign() needs it in both */
+      if (mip->orig_sense && mip->m){
+	 mip_copy->orig_sense = (char *) malloc(CSIZE * mip->m);
+	 memcpy(mip_copy->orig_sense, mip->orig_sense, CSIZE * mip->m);
+      }else{
+	 mip_copy->orig_sense = 0;
+      }
       if (mip->row_matbeg){
 	 mip_copy->row_matbeg  = (int *) malloc(ISIZE * (mip_copy->m + 1));
 	 mip_copy->row_matind = (int *)    malloc(ISIZE*mip_copy->nz);
@@ -2270,8 +2202,21 @@ sym_environment *create_copy_environment (sym_environment *env)
 #endif
    
    return(env_copy);
-}   
+}
 /*===========================================================================*/
+/*===========================================================================*\
+ * Preprocessing turns >= rows into <= rows (prep_fill_row_ordered()) before
+ * the tree is built, so the duals and rays stored in the tree belong to the
+ * <= rows. After the solve, the user's problem has its >= rows again (see
+ * prep_restore_rows()). Return the factor (-1 or 1) that turns a stored
+ * dual or ray entry of a row into that of the user's row.
+\*===========================================================================*/
+
+double tree_row_sign(MIPdesc *mip, int row)
+{
+   return(mip->orig_sense && mip->orig_sense[row] == 'G' ? -1.0 : 1.0);
+}
+
 /*===========================================================================*/
 //Anahita
 void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
@@ -2323,7 +2268,8 @@ void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 	       dual_pieces[*cur_piece_no] [0] = child->intcpt; //buildCpx
 	       //dual_pieces[*cur_piece_no] [0] = child->lower_bound;//buildCpx-3
 	       for (j = 0; j < mip->m; j++){
-		  dual_pieces[*cur_piece_no][j+1] = child->duals[j];
+		  dual_pieces[*cur_piece_no][j+1] =
+		     tree_row_sign(mip, j)*child->duals[j];
 	       }
 	       //increment
 	       (*cur_piece_no)++;
@@ -2353,7 +2299,8 @@ void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 	       
 	       dual_pieces[*cur_piece_no] [0] = Lambda*child->intcpt;
 	       for (j = 0; j < mip->m; j++){
-	       	  dual_pieces[*cur_piece_no][j+1] = 99999*Lambda*child->rays[j];
+	       	  dual_pieces[*cur_piece_no][j+1] =
+		     tree_row_sign(mip, j)*99999*Lambda*child->rays[j];
 	       }
 	       //increment
 	       (*cur_piece_no)++;
@@ -2460,7 +2407,7 @@ double get_lb_for_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath,
       node->C_LP = node->lower_bound;
 #ifdef CHECK_DUAL_SOLUTION
       for (i = 0; i < mip->m; i++){
-	 lb += node->duals[i]*mip->rhs[i];
+	 lb += tree_row_sign(mip, i)*node->duals[i]*mip->rhs[i];
       }
       for (i = 0; i < mip->n; i++){
 	 if (node->dj[i] >= 0){
@@ -2568,7 +2515,8 @@ double get_lb_for_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath,
 	 }
       }
       for (i = 0; i < rhs_cnt; i++){ 
-	 node->C_LP += node->duals[new_rhs_ind[i]]*
+	 node->C_LP += tree_row_sign(mip, new_rhs_ind[i])*
+	    node->duals[new_rhs_ind[i]]*
 	    (new_rhs_val[i] - mip->rhs[new_rhs_ind[i]]);
       }
       node->B_IP = node->C_LP;
@@ -2857,13 +2805,13 @@ double check_feasibility_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath
    lp_data->tmp.d = (double*) calloc(mip->m, DSIZE);
 
    change_rhs(lp_data, rhs_cnt, new_rhs_ind, new_rhs_val);
+   /* change_lb()/change_ub(), so that a column can get a new lower and a
+      new upper bound */
    for (i = 0; i < lb_cnt; i++){
-      change_lbub(lp_data, new_lb_ind[i],
-		  new_lb_val[i], mip->lb[new_lb_ind[i]]);
+      change_lb(lp_data, new_lb_ind[i], new_lb_val[i]);
    }
    for (i = 0; i < ub_cnt; i++){
-      change_lbub(lp_data, new_ub_ind[i],
-		  mip->lb[new_ub_ind[i]], new_ub_val[i]);
+      change_ub(lp_data, new_ub_ind[i], new_ub_val[i]);
    }
    
    //add the branching changes
@@ -2907,6 +2855,8 @@ double check_feasibility_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath
    if ((retval = dual_simplex(lp_data, &iterd)) == LP_OPTIMAL){
       *objval = lp_data->objval;
    }
+   FREE(lp_data->rows);
+   free_lp_arrays(lp_data);
    close_lp_solver(lp_data);   
 
    lp_data->mip = NULL;

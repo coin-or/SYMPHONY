@@ -2616,6 +2616,205 @@ void change_col(LPdata *lp_data, int col_ind,
 
 /*===========================================================================*/
 
+#ifdef __OSI_CLP__
+/*===========================================================================*\
+ * Clp's wall-clock limit is a deadline (set_timelim() passes the time left,
+ * and Clp adds the current time). Return TRUE if it has passed.
+\*===========================================================================*/
+
+static int clp_deadline_passed(OsiXSolverInterface *si)
+{
+   double deadline = -1.0;
+   si->getModelPtr()->getDblParam(ClpMaxWallSeconds, deadline);
+   return(deadline >= 0.0 && CoinWallclockTime() >= deadline);
+}
+
+/*===========================================================================*\
+ * How far Clp's result is from dual feasible: the largest amount by which a
+ * reduced cost or a row dual has the wrong sign for the status Clp gives its
+ * column or row (when minimizing: >= 0 at a lower bound, <= 0 at an upper
+ * bound, 0 if basic, free or superbasic), relative to max(1, largest
+ * |c_j|). For an optimal LP this is zero up to rounding; a large value means
+ * that the objective value is not a valid lower bound. Clp's own counts
+ * (numberDualInfeasibilities()) can't be used: they are those of the scaled
+ * problem and were 0 on supportcase42 (see below).
+\*===========================================================================*/
+
+static double clp_wrong_sign(ClpSimplex::Status status, double d)
+{
+   switch (status){
+    case ClpSimplex::atLowerBound:
+      return(d < 0.0 ? -d : 0.0);
+    case ClpSimplex::atUpperBound:
+      return(d > 0.0 ? d : 0.0);
+    case ClpSimplex::isFixed:
+      return(0.0);
+    default:
+      return(fabs(d));
+   }
+}
+
+static double clp_dual_infeasibility(LPdata *lp_data)
+{
+   OsiXSolverInterface *si = lp_data->si;
+   ClpSimplex *clp = si->getModelPtr();
+   const int n = si->getNumCols(), m = si->getNumRows();
+   const double *dj = si->getReducedCost(), *pi = si->getRowPrice();
+   const double *obj = si->getObjCoefficients();
+   double cmax = 1.0, dinf = 0.0;
+   int i;
+
+   for (i = 0; i < n; i++){
+      cmax = MAX(cmax, fabs(obj[i]));
+      dinf = MAX(dinf, clp_wrong_sign(clp->getColumnStatus(i), dj[i]));
+   }
+   for (i = 0; i < m; i++){
+      dinf = MAX(dinf, clp_wrong_sign(clp->getRowStatus(i), pi[i]));
+   }
+   return(dinf/cmax);
+}
+
+/*===========================================================================*\
+ * Return nonzero if Clp ended with a result that SYMPHONY can't trust:
+ * - optimal after giving up in primal with flagged variables (secondary
+ *   status 5). On rocII-5-11 an infeasible node LP came back "optimal" with
+ *   376 columns outside their bounds, one binary at 2.91.
+ * - optimal with a column outside its bounds by more than 100 times the
+ *   primal tolerance (atlanta-ip and neos17 in MIPLIB 2017: an integer
+ *   variable at -1e-4 with its lower bound at 0).
+ * - optimal, but far from dual feasible (CLP_SUSPECT_DUAL; see
+ *   clp_dual_infeasibility()). On supportcase42 in MIPLIB 2017, whose 1026
+ *   integer columns are all free, the dual simplex without presolve gives
+ *   up, the primal simplex takes over, and Clp reports the root LP optimal
+ *   at 427.4 or 694, depending on the machine (with presolve: 7.344; the
+ *   MILP optimum is 7.759), with row duals of the wrong sign by up to 3e6.
+ *   Clp's own count of dual infeasibilities is 0, so it is computed here.
+ *   SYMPHONY then pruned the whole tree and reported a wrong optimum.
+ *   Checked only if check_dual is set, i.e., for the LPs initial_lp_solve()
+ *   solves from scratch. After a warm-started resolve(), Clp's reduced
+ *   costs, row duals and statuses don't always agree: checked there, this
+ *   fired at thousands of node LPs in MIPLIB 3 runs that ended with the
+ *   right optimal values. For the first LPs it was below 2e-8 on all of
+ *   MIPLIB 3.
+ * - primal unbounded. A node LP can't be once the root LP is bounded, but
+ *   Clp reported it on glass4.
+ * - abandoned.
+\*===========================================================================*/
+
+#define CLP_SUSPECT 1
+#define CLP_SUSPECT_DUAL 2
+#define CLP_DUAL_INF_TOL 1e-3
+
+static int clp_result_is_suspect(LPdata *lp_data, int check_dual)
+{
+   OsiXSolverInterface *si = lp_data->si;
+
+   if (si->isProvenOptimal()){
+      if (si->getModelPtr()->secondaryStatus() == 5){
+	 return(CLP_SUSPECT);
+      }
+      /* Before the bound check: such a result can also be slightly outside
+       * its bounds (4e-5 on supportcase42), and the remedy is different. */
+      if (check_dual && clp_dual_infeasibility(lp_data) > CLP_DUAL_INF_TOL){
+	 return(CLP_SUSPECT_DUAL);
+      }
+      const double *x = si->getColSolution();
+      const double *lb = si->getColLower();
+      const double *ub = si->getColUpper();
+      const double bndtol = 100*lp_data->lpetol;
+      for (int j = si->getNumCols() - 1; j >= 0; j--){
+	 if (x[j] < lb[j] - bndtol || x[j] > ub[j] + bndtol){
+	    return(CLP_SUSPECT);
+	 }
+      }
+      return(FALSE);
+   }
+   return(si->isProvenDualInfeasible() || si->isAbandoned() ? CLP_SUSPECT :
+	  FALSE);
+}
+
+/*===========================================================================*\
+ * Solve the LP again from scratch after a result that can't be trusted
+ * (why = what clp_result_is_suspect() returned): first with the dual simplex
+ * from an all-slack basis, then, if the result is still suspect, with the
+ * primal simplex from an all-slack basis and no scaling. After an optimal
+ * result far from dual feasible, the dual simplex with presolve comes first:
+ * without presolve it repeats the same failure. Returns TRUE if the result
+ * is still suspect.
+\*===========================================================================*/
+
+static int clp_solve_from_scratch(LPdata *lp_data, int why, int check_dual)
+{
+   OsiXSolverInterface *si = lp_data->si;
+   ClpSimplex *clp = si->getModelPtr();
+   bool presolve, use_dual;
+   OsiHintStrength presolve_strength, dual_strength;
+   int suspect = TRUE;
+
+   if (clp_deadline_passed(si)){
+      return(suspect);
+   }
+   si->getHintParam(OsiDoPresolveInInitial, presolve, presolve_strength);
+   si->getHintParam(OsiDoDualInInitial, use_dual, dual_strength);
+
+   if (why == CLP_SUSPECT_DUAL){
+      printf("OSI: Clp's optimal LP solution is far from dual feasible "
+	     "(objective %g, dual infeasibility %g); solving the LP again "
+	     "with presolve\n", si->getObjValue(),
+	     clp_dual_infeasibility(lp_data));
+      clp->allSlackBasis(true);
+      si->setHintParam(OsiDoPresolveInInitial, true, OsiHintDo);
+      si->setHintParam(OsiDoDualInInitial, true, OsiHintDo);
+      si->initialSolve();
+      suspect = clp_result_is_suspect(lp_data, check_dual);
+   }
+
+   si->setHintParam(OsiDoPresolveInInitial, false, OsiHintDo);
+
+   if (suspect && !clp_deadline_passed(si)){
+      clp->allSlackBasis(true);
+      si->setHintParam(OsiDoDualInInitial, true, OsiHintDo);
+      si->initialSolve();
+      suspect = clp_result_is_suspect(lp_data, check_dual);
+   }
+
+   if (suspect && !clp_deadline_passed(si)){
+      int scaling = clp->scalingFlag();
+      clp->allSlackBasis(true);
+      clp->scaling(0);
+      si->setHintParam(OsiDoDualInInitial, false, OsiHintDo);
+      si->initialSolve();
+      suspect = clp_result_is_suspect(lp_data, check_dual);
+      clp->scaling(scaling);
+   }
+
+   si->setHintParam(OsiDoPresolveInInitial, presolve, presolve_strength);
+   si->setHintParam(OsiDoDualInInitial, use_dual, dual_strength);
+   return(suspect);
+}
+
+/*===========================================================================*\
+ * If Clp ended with a result that can't be trusted, solve the LP again from
+ * scratch. Returns TRUE if the result still can't be trusted and Clp still
+ * calls it optimal, so the caller should treat the LP as abandoned. A
+ * result that stays primal unbounded or abandoned is reported as such.
+\*===========================================================================*/
+
+static int clp_check_and_recover(LPdata *lp_data, int check_dual)
+{
+   OsiXSolverInterface *si = lp_data->si;
+   int why = clp_result_is_suspect(lp_data, check_dual);
+
+   if (!why || clp_deadline_passed(si)){
+      return(FALSE);
+   }
+   if (!clp_solve_from_scratch(lp_data, why, check_dual)){
+      return(FALSE);
+   }
+   return(si->isProvenOptimal());
+}
+#endif
+
 /*===========================================================================*\
  * Solve the lp specified in lp_data->lp with dual simplex. The number of
  * iterations is returned in 'iterd'. The return value of the function is
@@ -2624,15 +2823,20 @@ void change_col(LPdata *lp_data, int col_ind,
 
 int initial_lp_solve (LPdata *lp_data, int *iterd)
 {
-   
+
    //int term = LP_ABANDONED;
    int term = 0;
    OsiXSolverInterface  *si = lp_data->si;
 
    si->setHintParam(OsiDoPresolveInInitial, false, OsiHintDo);
-    
+
    si->initialSolve();
-   
+
+#ifdef __OSI_CLP__
+   if (clp_check_and_recover(lp_data, TRUE)){
+      term = LP_ABANDONED;
+   }else
+#endif
    if (si->isProvenDualInfeasible()){
       term = LP_D_INFEASIBLE;
    }else if (si->isProvenPrimalInfeasible()){
@@ -2723,6 +2927,9 @@ int initial_lp_solve (LPdata *lp_data, int *iterd)
    }
    else{
       lp_data->lp_is_modified = LP_HAS_BEEN_ABANDONED;
+      if (term == LP_D_INFEASIBLE){
+	 printf("OSI: the LP solver reports the LP primal unbounded\n\n");
+      }else
 #ifdef __OSI_CLP__
       if (si->getModelPtr()->secondaryStatus() != 10)
 #endif
@@ -2762,20 +2969,10 @@ int dual_simplex(LPdata *lp_data, int *iterd)
    si->resolve();
 
 #ifdef __OSI_CLP__
-   /* Clp can give up in primal with flagged variables and still report the
-    * LP optimal (secondary status 5). The solution can then be far from
-    * feasible: on rocII-5-11 a node LP that is infeasible came back "optimal"
-    * with 376 columns outside their bounds, one binary at 2.91. Solve such
-    * an LP again from an all-slack basis, and give up on it if that doesn't
-    * help either. */
-   char clp_gave_up = FALSE;
-   if (si->isProvenOptimal() && si->getModelPtr()->secondaryStatus() == 5){
-      si->getModelPtr()->allSlackBasis(true);
-      si->setHintParam(OsiDoPresolveInInitial, false, OsiHintDo);
-      si->initialSolve();
-      clp_gave_up = (si->isProvenOptimal() &&
-		     si->getModelPtr()->secondaryStatus() == 5);
-   }
+   /* If Clp's result can't be trusted (see clp_result_is_suspect()), solve
+    * the LP again from scratch, and give up on it if that doesn't help
+    * either. */
+   char clp_gave_up = clp_check_and_recover(lp_data, FALSE);
 #endif
 
 #ifdef __OSI_CLP__
@@ -2873,6 +3070,9 @@ int dual_simplex(LPdata *lp_data, int *iterd)
    }   
    else{
       lp_data->lp_is_modified = LP_HAS_BEEN_ABANDONED;
+      if (term == LP_D_INFEASIBLE){
+	 printf("OSI: the LP solver reports the LP primal unbounded\n\n");
+      }else
 #ifdef __OSI_CLP__
       if (si->getModelPtr()->secondaryStatus() != 10)
 #endif
@@ -3281,6 +3481,10 @@ void get_dual_ray(LPdata *lp_data)
       
    }else{
       double* ray = NULL;
+   }
+   /* The caller of getDualRays() has to free the rays */
+   for (unsigned int k = 0; k < vRays.size(); k++){
+      delete [] vRays[k];
    }
 }
 

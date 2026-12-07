@@ -379,6 +379,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    lp_par->later_lp.all_cuts_time_out = 0;
    lp_par->max_cut_num_per_iter = 50;
    lp_par->max_cut_num_per_iter_root = 500;
+   lp_par->max_cut_num_per_call = 20000;
    lp_par->min_root_cut_rounds = 100;
    lp_par->tried_long_cuts = FALSE;
    lp_par->max_cut_length = 100;
@@ -409,11 +410,20 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
 
    lp_par->cgl.probing_is_expensive = FALSE;
    lp_par->cgl.probing_root_max_look = 100;
+   lp_par->cgl.probing_limits = 1;
+   lp_par->cgl.probing_root_idle = 2;
+   lp_par->cgl.probing_root_idle_time = 1.0;
+   lp_par->cgl.probing_root_idle_gain = 1e-4;
+   lp_par->cgl.probing_root_idle_count = 0;
+   lp_par->cgl.probing_root_pending = FALSE;
+   lp_par->cgl.probing_root_last_obj = 0.0;
+   lp_par->cgl.probing_max_seconds = 10.0;
 
    lp_par->cgl.gomory_max_depth = 200;
    lp_par->cgl.probing_max_depth = 40;
    lp_par->cgl.flowcover_max_depth = 50;
    lp_par->cgl.twomir_max_depth = 50;
+   lp_par->cgl.mir_max_depth = 50;
    lp_par->cgl.clique_max_depth = 50;
    lp_par->cgl.oddhole_max_depth = 50;
    lp_par->cgl.knapsack_max_depth = 50;
@@ -510,6 +520,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    /* feasibility pump */
    lp_par->fp_enabled          = SYM_FEAS_PUMP_DISABLE;//SYM_FEAS_PUMP_DEFAULT;
    lp_par->fp_max_cycles       = 100;
+   lp_par->fp_binaries_only    = TRUE;
    lp_par->fp_time_limit       = 50;
    lp_par->fp_display_interval = 10;
    lp_par->fp_poor_sol_lim_fac = 10;
@@ -518,6 +529,11 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    lp_par->fp_max_initial_time = 100;
    lp_par->fp_min_gap          = 0.5;                   /* 1% gap */
    lp_par->fp_fix_ratio        = 0.0;                   /* 1% gap */
+
+   /* feasibility jump */
+   lp_par->fj_enabled          = TRUE;
+   lp_par->fj_effort_mult      = 1024;
+   lp_par->fj_stall_mult       = 256;
 
    /* restricted search */
    lp_par->fr_enabled   = TRUE;
@@ -655,6 +671,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    prep_par->keep_row_ordered = 1;
    prep_par->keep_track = 0;
    prep_par->time_limit = 500;
+   prep_par->clique_strengthening = TRUE;
 
    return(termcode);
 }
@@ -891,6 +908,19 @@ SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
 	 printf("branch_on_cuts. Turning it off.\n");
       }
       env->par.lp_par.should_use_rel_br = FALSE;
+#ifdef SENSITIVITY_ANALYSIS
+   }else if (env->par.tm_par.sensitivity_bounds ||
+	     env->par.tm_par.sensitivity_rhs){
+      /* Reliability branching doesn't keep the reduced costs and duals of
+       * the children it creates, which the tree manager stores in them for
+       * sensitivity analysis (strong branching does). */
+      if (env->par.lp_par.should_use_rel_br == TRUE &&
+	  env->par.verbosity >= 0){
+	 printf("Warning: reliability branching can not be used with ");
+	 printf("sensitivity_bounds or sensitivity_rhs. Turning it off.\n");
+      }
+      env->par.lp_par.should_use_rel_br = FALSE;
+#endif
    }else if (env->par.lp_par.should_use_rel_br == -1){
       if (env->par.tm_par.max_active_nodes > 2){
 	 env->par.lp_par.should_use_rel_br = FALSE;
@@ -940,9 +970,14 @@ SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
    if(termcode == PREP_INFEAS || termcode == PREP_UNBOUNDED ||
       termcode == PREP_SOLVED || termcode == PREP_NUMERIC_ERROR ||
       termcode == PREP_OTHER_ERROR){
-      
-      env->mip = env->orig_mip;
-      env->orig_mip = 0;      
+
+      if (env->orig_mip){
+	 env->mip = env->orig_mip;
+	 env->orig_mip = 0;
+      }else{
+	 /* preprocessing worked on the user's problem */
+	 prep_restore_rows(env->mip);
+      }
       
       if(termcode == PREP_INFEAS){
 	 if (env->par.verbosity >= -1 ){
@@ -1295,8 +1330,13 @@ SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
       
       free_tm(tm);
 
+      if (!env->orig_mip){
+	 /* preprocessing worked on the user's problem */
+	 prep_restore_rows(env->mip);
+      }
+
       env->termcode = termcode;
-      
+
       return(termcode);
    }
    
@@ -1704,11 +1744,13 @@ SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
       
 #ifndef USE_SYM_APPLICATION
    
-   if(env->par.prep_par.level > 0){
-      if(env->orig_mip){
-	 env->mip = env->orig_mip;
-	 env->orig_mip = 0;
-      }
+   if(env->par.prep_par.level > 0 && env->orig_mip){
+      env->mip = env->orig_mip;
+      env->orig_mip = 0;
+   }else{
+      /* With level <= 2, preprocessing worked on the user's problem: turn
+	 its >= rows back from the <= rows it made of them */
+      prep_restore_rows(env->mip);
    }
 
 #endif
@@ -5607,13 +5649,13 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
       return(0);
    }
    else if (strcmp(key, "sensitivity_bounds") == 0 ||
-	    strcmp(key, "TM_sensitivity_analysis") == 0 ){
-      *value = tm_par->sensitivity_analysis;
+	    strcmp(key, "TM_sensitivity_bounds") == 0 ){
+      *value = tm_par->sensitivity_bounds;
       return(0);
    }
    else if (strcmp(key, "sensitivity_rhs") == 0 ||
 	    strcmp(key, "TM_sensitivity_rhs") == 0 ){
-      *value = tm_par->sensitivity_analysis;
+      *value = tm_par->sensitivity_rhs;
       return(0);
    }else if (strcmp(key, "output_mode") == 0 ||
 	    strcmp(key, "TM_output_mode") == 0){
@@ -5808,6 +5850,11 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
       *value = lp_par->max_cut_num_per_iter_root;
       return(0);
    }
+   else if (strcmp(key, "max_cut_num_per_call") == 0 ||
+	    strcmp(key, "LP_max_cut_num_per_call") == 0){
+      *value = lp_par->max_cut_num_per_call;
+      return(0);
+   }
    else if (strcmp(key, "min_root_cut_rounds") == 0) {
       *value = lp_par->min_root_cut_rounds;
       return(0);
@@ -5929,6 +5976,16 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
    else if (strcmp(key, "generate_cgl_probing_cuts_freq") == 0 ||
 	    strcmp(key, "LP_generate_cgl_probing_cuts_freq") == 0){
       *value = lp_par->cgl.generate_cgl_probing_cuts_freq;
+      return(0);
+   }
+   else if (strcmp(key, "probing_limits") == 0 ||
+	    strcmp(key, "LP_probing_limits") == 0){
+      *value = lp_par->cgl.probing_limits;
+      return(0);
+   }
+   else if (strcmp(key, "probing_root_idle") == 0 ||
+	    strcmp(key, "LP_probing_root_idle") == 0){
+      *value = lp_par->cgl.probing_root_idle;
       return(0);
    }
    else if (strcmp(key, "generate_cgl_clique_cuts_freq") == 0 ||
@@ -6083,12 +6140,28 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
       *value = lp_par->fp_enabled;
       return(0);
    }
+   else if (strcmp(key, "fj_enabled") == 0) {
+      *value = lp_par->fj_enabled;
+      return(0);
+   }
+   else if (strcmp(key, "fj_effort_mult") == 0) {
+      *value = lp_par->fj_effort_mult;
+      return(0);
+   }
+   else if (strcmp(key, "fj_stall_mult") == 0) {
+      *value = lp_par->fj_stall_mult;
+      return(0);
+   }
    else if (strcmp(key, "fp_frequency") == 0) {
       *value = lp_par->fp_frequency;
       return(0);
    }
    else if (strcmp(key, "fp_max_cycles") == 0) {
       *value = lp_par->fp_max_cycles;
+      return(0);
+   }
+   else if (strcmp(key, "fp_binaries_only") == 0) {
+      *value = lp_par->fp_binaries_only;
       return(0);
    }
    
@@ -6218,6 +6291,10 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
    }
    else if (strcmp(key, "prep_time_limit") == 0){
       *value = env->par.prep_par.time_limit;
+   }
+   else if (strcmp(key, "prep_clique_strengthening") == 0){
+      *value = env->par.prep_par.clique_strengthening;
+      return(0);
    }
 
    return (FUNCTION_TERMINATED_ABNORMALLY);
@@ -6418,6 +6495,21 @@ SYMPHONYLIB_EXPORT int sym_get_dbl_param(sym_environment *env, const char *key,
    else if (strcmp(key, "mc_rho") == 0 ||
 	    strcmp(key, "LP_mc_rho") == 0 ){
       *value = lp_par->mc_rho;
+      return(0);
+   }
+   else if (strcmp(key, "probing_root_idle_time") == 0 ||
+	    strcmp(key, "LP_probing_root_idle_time") == 0){
+      *value = lp_par->cgl.probing_root_idle_time;
+      return(0);
+   }
+   else if (strcmp(key, "probing_root_idle_gain") == 0 ||
+	    strcmp(key, "LP_probing_root_idle_gain") == 0){
+      *value = lp_par->cgl.probing_root_idle_gain;
+      return(0);
+   }
+   else if (strcmp(key, "probing_max_seconds") == 0 ||
+	    strcmp(key, "LP_probing_max_seconds") == 0){
+      *value = lp_par->cgl.probing_max_seconds;
       return(0);
    }
    else if (strcmp(key, "fp_time_limit") == 0) {
@@ -6681,7 +6773,7 @@ SYMPHONYLIB_EXPORT int sym_get_dual_pruned(sym_environment *env,
 	    //set the objective
 	    dual_pieces[0][0] =  env->warm_start->rootnode->lower_bound;
 	    for(i=0; i<env->mip->m; i++){ 
-	       dual_pieces[0][i+1]=
+	       dual_pieces[0][i+1]= tree_row_sign(env->mip, i)*
 		  env->warm_start->rootnode->duals[i];
 	    }	    
 	  } else { 
@@ -7547,8 +7639,7 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
       return(0);
    }else if (strcmp(key, "tighten_root_bounds") == 0 ||
 	    strcmp(key, "TM_tighten_root_bounds") == 0){
-      READ_INT_PAR(tm_par->find_first_feasible);
-      lp_par->find_first_feasible = tm_par->find_first_feasible;
+      READ_INT_PAR(tm_par->tighten_root_bounds);
       return(0);
    }
 
@@ -7833,6 +7924,12 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
       READ_INT_PAR(lp_par->max_cut_num_per_iter_root);
       return(0);
    }
+
+   else if (strcmp(key, "max_cut_num_per_call") == 0 ||
+	    strcmp(key, "LP_max_cut_num_per_call") == 0){
+      READ_INT_PAR(lp_par->max_cut_num_per_call);
+      return(0);
+   }
    
    else if (strcmp(key, "min_root_cut_rounds") == 0 ||
 	    strcmp(key, "LP_min_root_cut_rounds") == 0){
@@ -8068,6 +8165,35 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
       return(0);
    }
 
+   else if (strcmp(key, "probing_limits") == 0 ||
+	    strcmp(key, "LP_probing_limits") == 0){
+      READ_INT_PAR(lp_par->cgl.probing_limits);
+      return(0);
+   }
+
+   else if (strcmp(key, "probing_root_idle") == 0 ||
+	    strcmp(key, "LP_probing_root_idle") == 0){
+      READ_INT_PAR(lp_par->cgl.probing_root_idle);
+      return(0);
+   }
+
+   else if (strcmp(key, "probing_root_idle_time") == 0 ||
+	    strcmp(key, "LP_probing_root_idle_time") == 0){
+      READ_DBL_PAR(lp_par->cgl.probing_root_idle_time);
+      return(0);
+   }
+   else if (strcmp(key, "probing_root_idle_gain") == 0 ||
+	    strcmp(key, "LP_probing_root_idle_gain") == 0){
+      READ_DBL_PAR(lp_par->cgl.probing_root_idle_gain);
+      return(0);
+   }
+
+   else if (strcmp(key, "probing_max_seconds") == 0 ||
+	    strcmp(key, "LP_probing_max_seconds") == 0){
+      READ_DBL_PAR(lp_par->cgl.probing_max_seconds);
+      return(0);
+   }
+
    else if (strcmp(key, "clique_max_depth") == 0 ||
 	    strcmp(key, "LP_clique_max_depth") == 0){
       READ_INT_PAR(lp_par->cgl.clique_max_depth);
@@ -8077,6 +8203,12 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    else if (strcmp(key, "twomir_max_depth") == 0 ||
 	    strcmp(key, "LP_twomir_max_depth") == 0){
       READ_INT_PAR(lp_par->cgl.twomir_max_depth);
+      return(0);
+   }
+
+   else if (strcmp(key, "mir_max_depth") == 0 ||
+	    strcmp(key, "LP_mir_max_depth") == 0){
+      READ_INT_PAR(lp_par->cgl.mir_max_depth);
       return(0);
    }
 
@@ -8273,12 +8405,31 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
       READ_INT_PAR(lp_par->fp_enabled);
       return(0);
    }
+   else if (strcmp(key, "fj_enabled") == 0 ||
+	    strcmp(key, "LP_fj_enabled") == 0) {
+      READ_INT_PAR(lp_par->fj_enabled);
+      return(0);
+   }
+   else if (strcmp(key, "fj_effort_mult") == 0 ||
+	    strcmp(key, "LP_fj_effort_mult") == 0) {
+      READ_INT_PAR(lp_par->fj_effort_mult);
+      return(0);
+   }
+   else if (strcmp(key, "fj_stall_mult") == 0 ||
+	    strcmp(key, "LP_fj_stall_mult") == 0) {
+      READ_INT_PAR(lp_par->fj_stall_mult);
+      return(0);
+   }
    else if (strcmp(key, "fp_frequency") == 0) {
       READ_INT_PAR(lp_par->fp_frequency);
       return(0);
    }
    else if (strcmp(key, "fp_max_cycles") == 0) {
       READ_INT_PAR(lp_par->fp_max_cycles);
+      return(0);
+   }
+   else if (strcmp(key, "fp_binaries_only") == 0) {
+      READ_INT_PAR(lp_par->fp_binaries_only);
       return(0);
    }
    else if (strcmp(key, "fp_time_limit") == 0) {
@@ -8672,6 +8823,10 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    }
    else if (strcmp(key, "prep_time_limit") == 0){
       READ_INT_PAR(prep_par->time_limit);
+      return(0);
+   }
+   else if (strcmp(key, "prep_clique_strengthening") == 0){
+      READ_INT_PAR(prep_par->clique_strengthening);
       return(0);
    }
 

@@ -379,6 +379,9 @@ int solve(tm_prob *tm)
             now = wall_clock(NULL);
 	    if (tm->stat.analyzed>tm->active_node_num &&
 		tm->has_ub && tm->par.tighten_root_bounds){
+	       /* The other threads read the root's bound changes in
+		  send_active_node() while this one changes them */
+#pragma omp critical (root_bounds)
 	       tighten_root_bounds(tm);
 	    }
 	    //printf("%f %f %f\n", now, then2, timeout2); 
@@ -419,7 +422,7 @@ int solve(tm_prob *tm)
 #pragma omp master
 	    if(tm->par.node_selection_rule == DEPTH_FIRST_THEN_BEST_FIRST &&
 	       tm->has_ub){
-	      tm->par.node_selection_rule = LOWEST_LP_FIRST;
+	      change_node_selection_rule(tm, LOWEST_LP_FIRST);
 	    }
 
 	    if (i != NEW_NODE__STARTED)
@@ -1224,6 +1227,45 @@ OPENMP_ATOMIC_WRITE
 /*===========================================================================*/
 
 /*===========================================================================*\
+ * Changes the node selection rule and reorders the list of candidate nodes
+ * for it. The list is a heap under the rule it was built with, and
+ * del_best_node(), insert_new_node() and find_tree_lb() all assume it is a
+ * heap under the current rule. find_tree_lb() takes the first node's bound
+ * as the tree's lower bound under LOWEST_LP_FIRST, so a list still ordered
+ * by depth gives a bound that can be above the optimal value.
+\*===========================================================================*/
+
+void change_node_selection_rule(tm_prob *tm, int rule)
+{
+#pragma omp critical (tree_update)
+{
+   bc_node **list = tm->samephase_cand;
+   int size = tm->samephase_candnum;
+   bc_node *temp;
+   int i, pos, ch;
+
+   tm->par.node_selection_rule = rule;
+
+   /* Rebuild the heap bottom up, sifting each internal node down */
+   for (i = size/2; i >= 1; i--){
+      temp = list[i];
+      pos = i;
+      while ((ch = 2*pos) <= size){
+	 if (ch < size && node_compar(tm, rule, list[ch], list[ch+1]))
+	    ch++;
+	 if (!node_compar(tm, rule, temp, list[ch]))
+	    break;
+	 list[pos] = list[ch];
+	 pos = ch;
+      }
+      list[pos] = temp;
+   }
+} /* End critical region */
+}
+
+/*===========================================================================*/
+
+/*===========================================================================*\
  * This is the node comparison function used to order the list of active
  * Nodes are ordered differently depending on what the comparison rule is
 \*===========================================================================*/
@@ -1585,8 +1627,10 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
          }
       }
       
+      /* Unless pruned children are kept in memory, purge_pruned_nodes()
+         has freed a pruned child */
       if (node_status == NODE_STATUS__CANDIDATE ||
-          tm->par.keep_description_of_pruned != DISCARD){
+          tm->par.keep_description_of_pruned == KEEP_IN_MEMORY){
          desc = &child->desc;
          
          if (node->desc.basis.basis_exists){
@@ -1617,7 +1661,8 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
 #ifdef SENSITIVITY_ANALYSIS
          //Anahita
          child->intcpt = bobj->intcpt[i];
-         if (tm->par.sensitivity_rhs){ //&& //Anahita 
+         /* duals and dj are NULL if the LP process didn't keep them */
+         if (tm->par.sensitivity_rhs && bobj->duals){ //&& //Anahita 
             //action[i] != PRUNE_THIS_CHILD_INFEASIBLE){
             child->duals = bobj->duals[i];
             bobj->duals[i] = 0;
@@ -1627,13 +1672,26 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
                bobj->rays[i] = 0;
             }
          }
-         if (tm->par.sensitivity_bounds){
+         if (tm->par.sensitivity_bounds && bobj->dj){
             //Ted
             child->dj = bobj->dj[i];
             bobj->dj[i] = 0;
          }      
 #endif
-      } else if (node_status == NODE_STATUS__PRUNED){
+      }
+
+      if (node_status == NODE_STATUS__PRUNED){
+         if (tm->par.keep_description_of_pruned == KEEP_IN_MEMORY){
+            /* The child stays in node->children[i], where it matches the
+               branching information in bobj, but it isn't a candidate */
+            if (*keep == i){
+               /*We pruned the child we were supposed to keep*/
+               dive = DO_NOT_DIVE;
+            }
+            continue;
+         }
+         /* purge_pruned_nodes() has moved the last child to position i (in
+            node->children and bobj), so do the same here */
          if (--child_num == 0){
             *keep = -1;
             return(DO_NOT_DIVE);
@@ -4066,11 +4124,14 @@ int tighten_root_bounds(tm_prob *tm)
       cnt = 0;
       for (j=0; j<rc->cnt[i]; j++) {
          max_change = gap/dj[j];
-         if (max_change > 0 && max_change < ub[j]-lb[j]){
+         /* as in tighten_bounds(): only from a finite bound */
+         if (max_change > 0 && lb[j] > -SYM_INFINITY &&
+             max_change < ub[j]-lb[j]){
             ind[cnt] = saved_ind[j];
             lu[cnt] = 'U';
             bd[cnt++] = floor(lb[j] + max_change);
-         }else if (max_change < 0 && max_change > lb[j] - ub[j]){
+         }else if (max_change < 0 && ub[j] < SYM_INFINITY &&
+                   max_change > lb[j] - ub[j]){
             ind[cnt] = saved_ind[j];
             lu[cnt] = 'L';
             bd[cnt++] = ceil(ub[j] + max_change);

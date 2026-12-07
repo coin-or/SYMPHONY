@@ -75,11 +75,38 @@ typedef struct CGL_PARAMS{
 
    int               probing_is_expensive;
    int               probing_root_max_look;
+   int               probing_limits;      /* CglProbing's limits: 0 as set
+					     above, 1 based on Cbc's
+					     (default) */
+   int               probing_root_idle;   /* stop probing at the root after
+					     this many calls in a row that were
+					     not useful (default 2); -1: never.
+					     A call is useful if it tightens a
+					     bound, or if it returns row cuts
+					     and the root LP bound has risen by
+					     the next call by more than
+					     probing_root_idle_gain (relative) */
+   double            probing_root_idle_time; /* ... but only once probing at
+					     the root has taken at least this
+					     many seconds and more than the LP
+					     (default 1) */
+   double            probing_root_idle_gain; /* (default 1e-4) */
+   int               probing_root_idle_count; /* calls in a row that were
+					     not useful */
+   int               probing_root_pending; /* the last call returned only
+					     row cuts and is still to be
+					     judged */
+   double            probing_root_last_obj; /* root LP bound at that call */
+   double            probing_max_seconds; /* CglProbing's time limit for each
+					     call, never more than the time
+					     left; 0: only the time left
+					     (default 10) */
 
    int               gomory_max_depth;
    int               probing_max_depth;
    int               flowcover_max_depth;
    int               twomir_max_depth;
+   int               mir_max_depth;
    int               clique_max_depth;
    int               oddhole_max_depth;
    int               knapsack_max_depth;
@@ -180,6 +207,10 @@ typedef struct LP_PARAMS{
 
    int               max_cut_num_per_iter;
    int               max_cut_num_per_iter_root;
+   int               max_cut_num_per_call; /* keep at most this many of the
+					     row cuts from one call to a Cgl
+					     generator, the most violated;
+					     0: all (default 20000) */
    int               min_root_cut_rounds;
    int               max_cut_length;
    int               max_cut_length_root; /* if > 0, the length limit at the
@@ -266,6 +297,7 @@ typedef struct LP_PARAMS{
    int               fp_enabled;
    int               fp_frequency;
    int               fp_max_cycles;
+   int               fp_binaries_only;
    int               fp_poor_sol_lim_fac;
    double            fp_time_limit;
    double            fp_display_interval;
@@ -273,6 +305,13 @@ typedef struct LP_PARAMS{
    double            fp_max_initial_time;
    double            fp_min_gap;
    double            fp_fix_ratio;  
+
+   /* feasibility jump (Luteberget and Sartor 2023): once, at the root, while
+    * there is no incumbent. Its effort budget and stall limit are these
+    * multiples of the number of nonzeros in the base constraints, as in Cbc. */
+   int               fj_enabled;
+   int               fj_effort_mult;
+   int               fj_stall_mult;
 
    /* rounding */
    int               rounding_enabled; 

@@ -262,6 +262,17 @@ preprocessed instance.
 \mysindex{p}{\MP!prep\_time\_limit}
 Determines the maximum time in seconds that can be spent in preprocessing.
 
+\item[\ptt{prep\_clique\_strengthening} -- boolean ({\tt 1}).]
+\mysindex{p}{\MP!prep\_clique\_strengthening}
+If $1$, preprocessing starts by strengthening the constraints that are
+cliques of binary variables, such as set packing constraints. The conflict
+graph of the binary variables is built, each such constraint is extended to a
+larger clique, and the constraints that the larger cliques dominate are
+removed. This is done only when \ptt{prep\_level} is greater than $2$ and
+\ptt{prep\_reduce\_mip} is $1$, and not when warm starting or sensitivity
+analysis is used, since these refer to the original constraints. It is limited
+by \ptt{prep\_time\_limit}.
+
    %double            etol; 
    %double            single_row_rlx_ratio;
    %char              do_aggregate_row_rlx; 
@@ -839,6 +850,13 @@ The maximum number of cuts that can be added to the LP in an
 iteration. The remaining cuts stay in the local pool to be added in
 subsequent iterations, if they are strong enough.
 
+\item[\ptt{max\_cut\_num\_per\_call} -- integer (20000).]
+\mysindex{p}{\LPP!max\_cut\_num\_per\_call}
+The maximum number of cuts kept from one call to a cut generator from
+the Cut Generation Library: if a call returns more, only this many of the
+most violated ones are checked and kept, and the others are counted as
+insufficiently violated. A value of 0 keeps them all.
+
 \item[\ptt{max\_cut\_length} -- integer (100).]
 \mysindex{p}{\LPP!max\_cut\_length}
 The maximum number of nonzero coefficients in a cut from the Cut Generation
@@ -1071,6 +1089,8 @@ more details.
 \mysindex{p}{\LPP!generate\_cgl\_oddhole\_cuts}
 \item[\ptt{generate\_cgl\_flowcover\_cuts} -- integer ({\tt GENERATE\_DEFAULT}).] 
 \mysindex{p}{\LPP!generate\_cgl\_flowcover\_cuts}
+\item[\ptt{generate\_cgl\_mir\_cuts} -- integer ({\tt DO\_NOT\_GENERATE}).] 
+\mysindex{p}{\LPP!generate\_cgl\_mir\_cuts}
 \ \\ \ \\
 This set of parameters is for controlling when certain classes of cuts are to
 be generated. It can take on the values enumerated below (see values
@@ -1103,12 +1123,68 @@ classes and others that could be added.
 \mysindex{p}{\LPP!generate\_cgl\_oddhole\_cuts\_freq}
 \item[\ptt{generate\_cgl\_flowcover\_cuts\_freq} -- integer (5).] 
 \mysindex{p}{\LPP!generate\_cgl\_flowcover\_cuts\_freq}
+\item[\ptt{generate\_cgl\_mir\_cuts\_freq} -- integer (5).] 
+\mysindex{p}{\LPP!generate\_cgl\_mir\_cuts\_freq}
 \ \\ \ \\
 The frequency with which to generate cuts if the
 parameter \texttt{cgl\_generate\_xxx\_cuts} for the
 corresponding class is set to \texttt{GENERATE\_PERIODICALLY}.
 
+\item[\ptt{probing\_limits} -- integer (1).]
+\mysindex{p}{\LPP!probing\_limits}
+The limits on probing (\texttt{CglProbing}). With 0, SYMPHONY's own rules set
+them. With 1, limits based on Cbc's are used: one pass each time, and rows
+with more than 300 nonzeros in the root node, or 200 in the tree, are skipped.
+The numbers of variables to probe (50 in the root node, 10 in the tree) and to
+look at (10) are set as in Cbc too, but \texttt{CglProbing} doesn't use them in
+the mode SYMPHONY calls it in: the number to probe only matters with Cbc's
+special value 123, and the number to look at is fixed inside
+\texttt{CglProbing}. So each call in the root node probes every integer
+variable.
+
+\item[\ptt{probing\_root\_idle} -- integer (2).]
+\mysindex{p}{\LPP!probing\_root\_idle}
+In the root node, stop probing after this many calls in a row that were not
+useful, once probing has taken at least \ptt{probing\_root\_idle\_time} seconds
+and more time than solving the LPs. A call is useful if it tightens a bound, or
+if it returns cuts and the LP bound in the root node has risen by more than
+\ptt{probing\_root\_idle\_gain} (relative) by the next time probing is
+considered. A value of -1 turns this off.
+
+\item[\ptt{probing\_root\_idle\_time} -- double (1).]
+\mysindex{p}{\LPP!probing\_root\_idle\_time}
+See \ptt{probing\_root\_idle}.
+
+\item[\ptt{probing\_root\_idle\_gain} -- double (1e-4).]
+\mysindex{p}{\LPP!probing\_root\_idle\_gain}
+See \ptt{probing\_root\_idle}. The rise of the bound is measured relative to
+the larger of 1 and the absolute value of the bound.
+
+\item[\ptt{probing\_max\_seconds} -- double (10).]
+\mysindex{p}{\LPP!probing\_max\_seconds}
+If positive, the time limit in seconds for each call to probing. A call is
+never given more than the time left in the run, even when this is 0. Where a
+call stops depends on the machine and its load, so a run in which a call
+reaches its limit is not reproducible. Set this to 0 for reproducible runs
+(apart from runs that reach the overall time limit).
+
 \label{fp_enabled}
+\item[\ptt{fj\_enabled} -- boolean ({\tt TRUE}).]
+\mysindex{p}{\LP!fj\_enabled}
+Whether to run the feasibility jump heuristic (Luteberget and Sartor,
+\emph{Mathematical Programming Computation} 15, 2023), an LP-free local search
+for a first feasible solution. It runs once, in the root node, while there is no
+feasible solution, starting from the rounded LP solution. If the problem has
+continuous variables, they are optimized again with the integer variables fixed
+at the values it finds.
+
+\item[\ptt{fj\_effort\_mult, fj\_stall\_mult} -- integer (1024, 256).]
+\mysindex{p}{\LP!fj\_effort\_mult}
+\mysindex{p}{\LP!fj\_stall\_mult}
+Limits on the feasibility jump heuristic, as multiples of the number of nonzeros
+in the constraint matrix: the total effort, and the effort without an
+improvement after which it stops. It also stops at the time limit.
+
 \item[\ptt{fp\_enabled} -- integer ({\tt SYM\_FEAS\_PUMP\_DEFAULT}\{1\}).] 
 \mysindex{p}{\LP!fp\_enabled}
 Determines the overall policy of using the feasibility pump heuristic to find
@@ -1121,6 +1197,10 @@ adjusted through the \ptt{fp\_frequency} parameter.  {\tt
 SYM\_FEAS\_PUMP\_TILL\_SOL}\{3\} indicates that the heuristic is used only
 until the first feasible solution is found. {\tt
 SYM\_FEAS\_PUMP\_DISABLE}\{-1\} indicates that the heuristic is not used.
+When the pump ends at the root without a solution, the integer variables
+whose values the pump's LP solutions left unchanged are fixed and a small
+branch and bound (at most 1000 nodes and 30 seconds) solves for the rest, as
+in Cbc's pump, if at least half of the integer variables are fixed.
 
 \item[\ptt{fp\_frequency} -- integer (10).] 
 \mysindex{p}{\LP!fp\_frequency}
@@ -1134,6 +1214,19 @@ the frequency is determined automatically based on some preset rules.
 Determines the maximum number of LPs that can be solved in a call to the
 feasibility pump heuristic. A higher number might be helpful in finding a
 better feasible solution but may result in more time spent in the heuristic.
+
+\item[\ptt{fp\_binaries\_only} -- boolean ({\tt TRUE}).]
+\mysindex{p}{\LP!fp\_binaries\_only}
+If set to {\tt TRUE}, the feasibility pump rounds only the binary variables
+and the integer variables whose range is at most 2 (preprocessing merges two
+identical binary columns into one such variable), and treats the other general
+integer variables as continuous, as Cbc's pump does. When the pump finds a
+point that satisfies the constraints but has fractional general integer
+variables, the rounded variables are fixed at that point and a small branch
+and bound solves for the rest; if it finds no solution, the pump stops, as
+Cbc's pump ends its round. It has no effect if more than two thirds of the
+integer variables are general integers with a range larger than 2. If set to
+{\tt FALSE}, the pump rounds all integer variables.
 
 \item[\ptt{fp\_time\_limit} -- double (50).] 
 \mysindex{p}{\LP!fp\_time\_limit}
@@ -1152,12 +1245,12 @@ been found, the parameter \ptt{fp\_time\_limit} is used.
 If the relative (\%) gap between the lower and the upper bounds falls below the
 value of this parameter, feasibility pump is not called.
 
-\item[\ptt{fp\_flip\_fraction} -- double (0.1).] 
+\item[\ptt{fp\_flip\_fraction} -- double (0.1).]
 \mysindex{p}{\LP!fp\_flip\_fraction}
-When the feasibility pump gets stuck in a cycle, this fraction of binary
-variables are flipped. The variables are selected randomly. Increasing the
-value of this parameter may result in the pump getting stuck fewer number of
-times, but the time to solve LPs after flipping may increase substantially.
+No longer used. When the feasibility pump's rounded point repeats the last
+one, the pump flips the 10 to 30 integer variables farthest from its LP
+solution; when it repeats an earlier one, it perturbs more of them, preferring
+those far from the LP solution, as Cbc's pump does.
 
 \item[\ptt{fp\_poor\_sol\_lim\_fac} -- integer (10).] 
 \mysindex{p}{\LP!fp\_poor\_sol\_lim\_fac}

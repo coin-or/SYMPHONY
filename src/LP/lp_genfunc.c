@@ -18,6 +18,7 @@
 #include "omp.h"
 #endif
 #include <stdlib.h>
+#include <limits.h>
 #include <math.h>
 #include <string.h>
 
@@ -337,17 +338,15 @@ int fathom_branch(lp_prob *p)
       }
       p->objval = lp_data->objval;
       #ifdef SENSITIVITY_ANALYSIS
-      // Save for later, since they get over-written during branching
+      // Save for later, since they get over-written during branching.
+      // maxm and maxn grow when cuts (or columns) are added, so the copies
+      // are resized every time, not only allocated once.
       if (p->par.sensitivity_rhs){
-	 if (!p->dualsol){
-	    p->dualsol = (double *) malloc(lp_data->maxm * DSIZE);
-	 }
+	 p->dualsol = (double *) realloc(p->dualsol, lp_data->maxm * DSIZE);
 	 memcpy(p->dualsol, lp_data->dualsol, lp_data->maxm * DSIZE);
       }
       if (p->par.sensitivity_bounds){
-	 if(!p->dj){
-	    p->dj = (double *) malloc(lp_data->maxn * DSIZE);
-	 }
+	 p->dj = (double *) realloc(p->dj, lp_data->maxn * DSIZE);
 	 memcpy(p->dj, lp_data->dj, lp_data->maxn * DSIZE);
       }
       #endif
@@ -425,8 +424,6 @@ OPENMP_ATOMIC_UPDATE
          }
       }
       switch (termcode){
-       case LP_D_INFEASIBLE: /* this is impossible (?) as of now */
-	 return(ERROR__DUAL_INFEASIBLE);
        case LP_D_ITLIM:
        case LP_TIME_LIMIT:
 	 /* now, we set time limit - solver returns the same termcode with itlim */
@@ -436,18 +433,31 @@ OPENMP_ATOMIC_UPDATE
 	 }else{
 	    return(FUNCTION_TERMINATED_ABNORMALLY);
 	 }
+       case LP_D_INFEASIBLE:
+	 /* The LP is primal unbounded. For the root's first LP, that means the
+	  * LP relaxation is unbounded. After that, the LP has the same or
+	  * tighter bounds and constraints, so it can't be, and the LP solver
+	  * is wrong: treat it like an abandoned LP. */
+	 if (p->bc_index < 1 && p->iter_num < 2){
+	    return(ERROR__DUAL_INFEASIBLE);
+	 }
        case LP_ABANDONED:
+	 /* The LP solver has already solved the LP again from scratch
+	  * (dual_simplex()). Cuts are the usual cause of numerical trouble, so
+	  * delete them and solve the LP once more. The LP without them is still
+	  * a valid relaxation. */
 	 if (!rs_mode_enabled){
 	    printf("####### Unexpected termcode: %i \n", termcode);
 	 }
 	 if (p->par.try_to_recover_from_error && (++num_errors == 1)){
-	    /* Try to resolve it from scratch */
+	    int deleted = delete_all_cut_rows(p);
 	    if (!rs_mode_enabled){
-	       printf("####### Trying to recover by resolving from scratch...\n");
+	       printf("####### Trying to recover by deleting the %i cuts in the "
+		      "LP and resolving...\n", deleted);
 	    }
 	    continue;
 	 }else{
-	    if (!rs_mode_enabled){   
+	    if (!rs_mode_enabled){
 	       char name[50] = "";
 	       printf("####### Recovery failed. %s%s",
 		      "LP solver is having numerical difficulties :(.\n",
@@ -455,7 +465,8 @@ OPENMP_ATOMIC_UPDATE
 	       sprintf(name, "matrix.%i.%i", p->bc_index, p->iter_num);
 	       write_mps(lp_data, name);
 	    }
-	    return(ERROR__NUMERICAL_INSTABILITY);
+	    return(termcode == LP_D_INFEASIBLE ? ERROR__DUAL_INFEASIBLE :
+		   ERROR__NUMERICAL_INSTABILITY);
 	 }
 
        case LP_D_UNBOUNDED: //the primal problem is infeasible 
@@ -1601,6 +1612,7 @@ void lp_close(lp_prob *p)
    p->tm->comp_times.pricing          += p->comp_times.pricing;
    p->tm->comp_times.strong_branching += p->comp_times.strong_branching;
    p->tm->comp_times.fp               += p->comp_times.fp;
+   p->tm->comp_times.fj               += p->comp_times.fj;
    p->tm->comp_times.rh               += p->comp_times.rh;
    p->tm->comp_times.sh               += p->comp_times.sh;
    p->tm->comp_times.ls               += p->comp_times.ls;
@@ -1696,6 +1708,8 @@ void lp_close(lp_prob *p)
    p->tm->lp_stat.fp_num_sols             += p->lp_stat.fp_num_sols;
    p->tm->lp_stat.fp_num_iter             += p->lp_stat.fp_num_iter;
    p->tm->lp_stat.fp_last_call_ind         = p->lp_stat.fp_last_call_ind;
+   p->tm->lp_stat.fj_calls                += p->lp_stat.fj_calls;
+   p->tm->lp_stat.fj_num_sols             += p->lp_stat.fj_num_sols;
 
    p->tm->lp_stat.rh_calls                += p->lp_stat.rh_calls;
    p->tm->lp_stat.rh_num_sols             += p->lp_stat.rh_num_sols;
@@ -1776,6 +1790,13 @@ int add_bound_changes_to_desc(node_desc *desc, lp_prob *p)
       }
    }
    if (num_bnd_changes>0) {
+      /* Replace the bound changes str_br_bound_changes() may have stored */
+      if (desc->bnd_change) {
+         FREE(desc->bnd_change->index);
+         FREE(desc->bnd_change->lbub);
+         FREE(desc->bnd_change->value);
+         FREE(desc->bnd_change);
+      }
       bnd_change = desc->bnd_change = (bounds_change_desc *) 
          calloc (1, sizeof(bounds_change_desc));
       bnd_change->num_changes = num_bnd_changes;
@@ -2163,8 +2184,48 @@ int update_cut_parameters(lp_prob *p)
 	    data_par->generate_cgl_twomir_cuts_freq = 
 	       par->generate_cgl_twomir_cuts_freq = 50;
 	 } else{
-	    data_par->generate_cgl_twomir_cuts_freq = 
+	    data_par->generate_cgl_twomir_cuts_freq =
 	       par->generate_cgl_twomir_cuts_freq = 100;
+	 }
+#ifdef SYM_COMPILE_IN_LP
+      }
+#endif
+   }
+
+   /* mir cuts (same rules as twomir) */
+   if (data_par->generate_cgl_mir_cuts == GENERATE_IF_IN_ROOT &&
+       lp_stat.mir_cuts_root<1) {
+      data_par->generate_cgl_mir_cuts_freq = -1;
+   }
+   if (data_par->generate_cgl_mir_cuts == GENERATE_DEFAULT) {
+#ifdef SYM_COMPILE_IN_LP
+      if(data_par->use_chain_strategy){
+	 if(p->bc_level > 0 && p->tm->lp_stat.mir_calls +
+	    p->lp_stat.mir_calls > 50 &&
+	    p->tm->lp_stat.mir_cuts + p->lp_stat.mir_cuts < 10){
+	    data_par->generate_cgl_mir_cuts = DO_NOT_GENERATE;
+	 }else{
+	    if((data_par->chain_status == CGL_CHAIN_CONTINUE ||
+		data_par->chain_status == CGL_CHAIN_CHECK) &&
+	       lp_stat.mir_cuts_root >= 1){
+	       data_par->generate_cgl_mir_cuts_freq = 1;
+	    }else if(data_par->chain_status == CGL_CHAIN_STOP){
+	       data_par->generate_cgl_mir_cuts = DO_NOT_GENERATE;
+	    }else{
+	       data_par->generate_cgl_mir_cuts_freq = -1;
+	    }
+	 }
+      }else{
+#endif
+	 if (lp_stat.mir_cuts_root<1) {
+	    data_par->generate_cgl_mir_cuts_freq =
+	       par->generate_cgl_mir_cuts_freq = 1000;
+	 } else if(p->bc_level < 20){
+	    data_par->generate_cgl_mir_cuts_freq =
+	       par->generate_cgl_mir_cuts_freq = 50;
+	 } else{
+	    data_par->generate_cgl_mir_cuts_freq =
+	       par->generate_cgl_mir_cuts_freq = 100;
 	 }
 #ifdef SYM_COMPILE_IN_LP
       }
@@ -2547,6 +2608,35 @@ int should_use_cgl_generator(lp_prob *p, int *should_generate,
             *should_generate = FALSE;
             break;
          } 
+	 /* A root call that returned row cuts but tightened no bound was
+	  * useful if the root LP bound has risen since by more than
+	  * probing_root_idle_gain (relative). */
+	 if (bc_level < 1 && data_par->probing_root_pending) {
+	    double last = data_par->probing_root_last_obj;
+	    data_par->probing_root_pending = FALSE;
+	    if (p->lp_data->objval - last >
+		p->par.cgl.probing_root_idle_gain * MAX(1.0, fabs(last))) {
+	       data_par->probing_root_idle_count = 0;
+	    } else {
+	       data_par->probing_root_idle_count++;
+	    }
+	 }
+	 /* At the root, stop probing after probing_root_idle calls in a row
+	  * that were not useful, once probing has taken at least
+	  * probing_root_idle_time seconds and more than the LP. Without the
+	  * time condition, the rule would also stop probing on instances
+	  * where it is cheap and useful in the tree. Counting every call
+	  * that returns cuts as useful is not enough: a call that CglProbing
+	  * cuts off at probing_max_seconds can return thousands of cuts that
+	  * don't move the bound. */
+	 if (bc_level < 1 && p->par.cgl.probing_root_idle > 0 &&
+	     data_par->probing_root_idle_count >=
+	     p->par.cgl.probing_root_idle &&
+	     p->comp_times.probing_cuts >=
+	     MAX(p->par.cgl.probing_root_idle_time, p->comp_times.lp)) {
+	    *should_generate = FALSE;
+	    break;
+	 }
 
 
 #ifdef SYM_COMPILE_IN_LP
@@ -2660,6 +2750,61 @@ int should_use_cgl_generator(lp_prob *p, int *should_generate,
 #ifdef SYM_COMPILE_IN_LP
 	 }
 #endif
+	 /* Limits based on Cbc's (CbcSolverCutSetup.cpp): one pass, and skip
+	  * rows longer than 300 at the root and 200 in the tree. The numbers
+	  * of variables to probe (50 at the root, 10 in the tree) and to look
+	  * at (10) are set as in Cbc, but CglProbing doesn't use them in mode
+	  * 2: setMaxProbe() only matters with Cbc's special value 123, and
+	  * probe() fixes the number to look at. So every root call probes
+	  * every integer variable. SYMPHONY calls CglProbing without a
+	  * CglTreeInfo, so CglProbing always uses its root settings, and in
+	  * the tree they are set to the tree values. */
+	 if (p->par.cgl.probing_limits == 1) {
+	    probing->setMaxPass(1);
+	    probing->setMaxPassRoot(1);
+	    probing->setMaxProbe(10);
+	    probing->setMaxLook(10);
+	    probing->setMaxElements(200);
+	    if (bc_level < 1) {
+	       probing->setMaxProbeRoot(50);
+	       probing->setMaxLookRoot(10);
+	       probing->setMaxElementsRoot(300);
+	    } else {
+	       probing->setMaxProbeRoot(10);
+	       probing->setMaxLookRoot(10);
+	       probing->setMaxElementsRoot(200);
+	    }
+	 }
+	 /* Time limit for each call (0 for none), never more than the time
+	  * left in the run */
+	 {
+	    double max_seconds = p->par.cgl.probing_max_seconds;
+	    double timeleft = 0.0;
+	    int has_time_limit = FALSE;
+#ifdef SYM_COMPILE_IN_LP
+	    if (p->tm->par.time_limit >= 0.0) {
+	       has_time_limit = TRUE;
+	       timeleft = p->tm->par.time_limit - wall_clock(NULL) +
+		  p->tm->start_time;
+	    }
+#else
+	    if (p->par.time_limit >= 0.0) {
+	       has_time_limit = TRUE;
+	       timeleft = p->par.time_limit - wall_clock(NULL) + p->start_time;
+	    }
+#endif
+	    if (has_time_limit) {
+	       if (timeleft < 0.01) {
+		  /* No time left */
+		  *should_generate = FALSE;
+		  break;
+	       }
+	       if (max_seconds <= 0.0 || timeleft < max_seconds) {
+		  max_seconds = timeleft;
+	       }
+	    }
+	    probing->setMaxSeconds(max_seconds > 0.0 ? max_seconds : 0.0);
+	 }
          *should_generate = TRUE;
          p->lp_stat.probing_calls++;
          break;
@@ -2873,6 +3018,36 @@ int should_use_cgl_generator(lp_prob *p, int *should_generate,
          p->lp_stat.oddhole_calls++;
          break;
       }
+    case CGL_MIR_GENERATOR:
+      {
+         int param = p->lp_data->cgl.generate_cgl_mir_cuts;
+         int freq  = p->lp_data->cgl.generate_cgl_mir_cuts_freq;
+	 int max_bc_level = p->par.cgl.mir_max_depth;
+         if (param < 0) {
+            *should_generate = FALSE;
+            break;
+         } else if (param == GENERATE_DEFAULT &&
+		    (bc_level > max_bc_level ||
+		     freq < 1 || bc_index % freq != 0  ||
+		     data_par->chain_status == CGL_CHAIN_PAUSE)){
+            *should_generate = FALSE;
+            break;
+         } else if (param == GENERATE_ONLY_IN_ROOT && bc_index > 0) {
+            *should_generate = FALSE;
+            break;
+         } else if (param == GENERATE_IF_IN_ROOT && (freq < 1 ||
+                  bc_index % freq != 0)) {
+            *should_generate = FALSE;
+            break;
+         } else if (param == GENERATE_PERIODICALLY && (freq < 1 ||
+                  bc_index % freq != 0)) {
+            *should_generate = FALSE;
+            break;
+         }
+         *should_generate = TRUE;
+         p->lp_stat.mir_calls++;
+         break;
+      }
    }
 #endif
    return 0;
@@ -2898,8 +3073,45 @@ int generate_cgl_cut_of_type(lp_prob *p, int i, OsiCuts *cutlist_p,
 	  CglProbing *probing = new CglProbing;
 	  should_use_cgl_generator(p, &should_generate, i, (void *)probing);
          if (should_generate == TRUE) {
+	    int row_cuts = cutlist.sizeRowCuts();
+	    int col_cuts = cutlist.sizeColCuts();
             probing->generateCuts(*(p->lp_data->si), cutlist);
             *was_tried = TRUE;
+	    /* Judge the calls at the root, for probing_root_idle: a call
+	     * that tightens a bound is useful, one that returns no row cuts
+	     * isn't, and one that returns only row cuts is judged by the root
+	     * LP bound the next time probing is considered (in
+	     * should_use_cgl_generator()). */
+	    if (p->bc_level < 1) {
+	       cgl_params *data_par = &(p->lp_data->cgl);
+	       const double *lb = p->lp_data->si->getColLower();
+	       const double *ub = p->lp_data->si->getColUpper();
+	       int tight = 0;
+	       for (int k = col_cuts; k < cutlist.sizeColCuts(); k++) {
+		  const OsiColCut &cc = cutlist.colCut(k);
+		  /* Bounds beyond 1e10 (CglProbing's placeholder for an
+		   * infinite bound) don't count */
+		  for (int e = 0; e < cc.lbs().getNumElements(); e++) {
+		     double b = cc.lbs().getElements()[e];
+		     if (b > -1e10 && b > lb[cc.lbs().getIndices()[e]] + 1e-6)
+			tight++;
+		  }
+		  for (int e = 0; e < cc.ubs().getNumElements(); e++) {
+		     double b = cc.ubs().getElements()[e];
+		     if (b < 1e10 && b < ub[cc.ubs().getIndices()[e]] - 1e-6)
+			tight++;
+		  }
+	       }
+	       data_par->probing_root_pending = FALSE;
+	       if (tight > 0) {
+		  data_par->probing_root_idle_count = 0;
+	       } else if (cutlist.sizeRowCuts() == row_cuts) {
+		  data_par->probing_root_idle_count++;
+	       } else {
+		  data_par->probing_root_last_obj = p->lp_data->objval;
+		  data_par->probing_root_pending = TRUE;
+	       }
+	    }
          }
          delete probing;
          cut_time     = used_time(&total_time);
@@ -2991,6 +3203,25 @@ int generate_cgl_cut_of_type(lp_prob *p, int i, OsiCuts *cutlist_p,
 	cut_time     = used_time(&total_time);
 	p->comp_times.oddhole_cuts += cut_time;
 	break;
+      }
+    case CGL_MIR_GENERATOR:
+      {
+	 if (p->lp_data->cgl.generate_cgl_mir_cuts < 0) {
+	    break; /* off (the default): don't even construct it */
+	 }
+	 /* Cbc's settings (CbcSolverCutSetup.cpp): no aggregation, multiply
+	  * rows by -1, and preprocessing on */
+	 CglMixedIntegerRounding2 *mir = new CglMixedIntegerRounding2(1, true, 1);
+	 mir->setDoPreproc(1);
+	 should_use_cgl_generator(p, &should_generate, i, (void *)mir);
+	 if (should_generate == TRUE) {
+	    mir->generateCuts(*(p->lp_data->si), cutlist);
+	    *was_tried = TRUE;
+	 }
+	 delete mir;
+	 cut_time     = used_time(&total_time);
+	 p->comp_times.mir_cuts += cut_time;
+	 break;
       }
    }
    *cutlist_p = cutlist;
@@ -3099,6 +3330,53 @@ int check_and_add_cgl_cuts(lp_prob *p, int generator, cut_data ***cuts,
 
    num_row_cuts = cutlist->sizeRowCuts();
 
+   /* A generator can return far more row cuts than the LP can use: one
+    * CglProbing call has returned over a million (sorrell3), and checking
+    * them took most of the run. At most max_cut_num_per_iter[_root] cuts
+    * are added to the LP in a round, so keep only the
+    * max_cut_num_per_call most violated ones and count the rest as
+    * insufficiently violated. */
+   char *keep = NULL;
+   int num_capped = 0;
+   if (p->par.max_cut_num_per_call > 0 &&
+       num_row_cuts > p->par.max_cut_num_per_call) {
+      double *viol = (double *) malloc(num_row_cuts * DSIZE);
+      int *order = (int *) malloc(num_row_cuts * ISIZE);
+      for (i = 0; i < num_row_cuts; i++) {
+	 OsiRowCut *cut = cutlist->rowCutPtr(i);
+	 const int *ind = cut->row().getIndices();
+	 const double *val = cut->row().getElements();
+	 double lhs = 0;
+	 for (k = 0; k < cut->row().getNumElements(); k++) {
+	    lhs += val[k] * x[vars[ind[k]]->userind];
+	 }
+	 switch (cut->sense()) {
+	  case 'L':
+	    violation = lhs - cut->rhs();
+	    break;
+	  case 'G':
+	    violation = cut->rhs() - lhs;
+	    break;
+	  case 'E':
+	    violation = fabs(cut->rhs() - lhs);
+	    break;
+	  default: /* ranged cuts are thrown out below */
+	    violation = 0;
+	    break;
+	 }
+	 viol[i] = -violation;
+	 order[i] = i;
+      }
+      qsort_di(viol, order, num_row_cuts);
+      keep = (char *) calloc(num_row_cuts, CSIZE);
+      for (i = 0; i < p->par.max_cut_num_per_call; i++) {
+	 keep[order[i]] = TRUE;
+      }
+      num_capped = num_row_cuts - p->par.max_cut_num_per_call;
+      FREE(viol);
+      FREE(order);
+   }
+
    //if(num_row_cuts > 0){
    // hashes       = (double *) malloc(num_row_cuts*DSIZE);
    //is_deleted   = (int *) calloc(num_row_cuts, ISIZE);
@@ -3106,14 +3384,19 @@ int check_and_add_cgl_cuts(lp_prob *p, int generator, cut_data ***cuts,
    // cut_size     = (int *) calloc(num_row_cuts, ISIZE);
    //}
    
+   /* realloc, not malloc: the first *num_cuts hashes are those of the cuts
+    * already accepted from the other generators, and the old arrays would
+    * leak */
    if(lp_data->hashes_num < num_row_cuts + *num_cuts){
-      lp_data->hashes_num = 5000 + (num_row_cuts + *num_cuts); 
-      lp_data->hashes = (double *)malloc(DSIZE*lp_data->hashes_num);
+      lp_data->hashes_num = 5000 + (num_row_cuts + *num_cuts);
+      lp_data->hashes = (double *)realloc(lp_data->hashes,
+					  DSIZE*lp_data->hashes_num);
    }
 
    if(lp_data->accepted_num < num_row_cuts){
       lp_data->accepted_num = 5000 + num_row_cuts;
-      lp_data->accepted_ind = (int *)malloc(ISIZE*lp_data->accepted_num);
+      lp_data->accepted_ind = (int *)realloc(lp_data->accepted_ind,
+					     ISIZE*lp_data->accepted_num);
    }
 
    hashes = lp_data->hashes;
@@ -3126,6 +3409,9 @@ int check_and_add_cgl_cuts(lp_prob *p, int generator, cut_data ***cuts,
    //int v_level; 
    double coeff_ratio; 
    for (i=0; i<num_row_cuts; i++) {
+      if (keep && !keep[i]) {
+	 continue;
+      }
       /* check for violation, duplicacy, quality of coefficients, length */
       row_cut = cutlist->rowCut(i);
       num_elements = row_cut.row().getNumElements();
@@ -3275,10 +3561,12 @@ int check_and_add_cgl_cuts(lp_prob *p, int generator, cut_data ***cuts,
       if(p->bc_index < 1 && p->mip->mip_inf && ( generator == CGL_PROBING_GENERATOR || 
 						 generator == CGL_CLIQUE_GENERATOR ||
 						 generator == CGL_KNAPSACK_GENERATOR)){	 
-	 add_cut_to_mip_inf(p, num_elements, indices, elements, rhs, row_cut.sense());	 
-      }      
+	 add_cut_to_mip_inf(p, num_elements, indices, elements, rhs, row_cut.sense());
+      }
 #endif
    }
+   FREE(keep);
+   num_unviolated += num_capped;
 
    /* check for duplicates */
    hashes += *num_cuts; 
@@ -3537,6 +3825,12 @@ int check_and_add_cgl_cuts(lp_prob *p, int generator, cut_data ***cuts,
          p->lp_stat.oddhole_cuts_root += num_row_cuts;
       }
       break;
+    case (CGL_MIR_GENERATOR):
+      p->lp_stat.mir_cuts += num_row_cuts;
+      if (p->bc_level<1) {
+         p->lp_stat.mir_cuts_root += num_row_cuts;
+      }
+      break;
    }
 
    cut_time = used_time(&total_time);
@@ -3567,14 +3861,22 @@ int add_cut_to_mip_inf(lp_prob *p, int cut_n, int *cut_ind, double *cut_val, dou
       mip_inf->c_alloc_num = alloc_num; 
       mip_inf->c_beg[0] = 0;
    }else{      
+      /* Grow the store geometrically. It used to grow by a fixed amount
+       * (often a few dozen entries), so storing n cuts cost O(n^2), which
+       * mattered when a generator returned millions of cuts. */
       if(alloc_size < mip_inf->c_beg[mip_inf->c_num] + cut_n){
-	 alloc_size += MAX(10*cut_n, (int)(10.0*p->lp_data->nz/p->lp_data->m));
-	 mip_inf->c_ind = (int *)realloc(mip_inf->c_ind, ISIZE*alloc_size);	       
+	 alloc_size = (int) MIN(MAX(2.0*alloc_size,
+				    (double)mip_inf->c_beg[mip_inf->c_num] +
+				    cut_n +
+				    10.0*p->lp_data->nz/p->lp_data->m),
+				INT_MAX);
+	 mip_inf->c_ind = (int *)realloc(mip_inf->c_ind, ISIZE*alloc_size);
 	 mip_inf->c_val = (double *)realloc(mip_inf->c_val, DSIZE*alloc_size);
 	 mip_inf->c_alloc_size = alloc_size;
       }
       if(mip_inf->c_num >= alloc_num){
-	 alloc_num += 1000;
+	 alloc_num = (int) MIN(MAX(2.0*alloc_num, alloc_num + 1000.0),
+			       INT_MAX - 1);
 	 mip_inf->c_beg = (int *)realloc(mip_inf->c_beg, ISIZE*(alloc_num + 1));
 	 mip_inf->c_sense = (char *)realloc(mip_inf->c_sense, CSIZE*alloc_num);
 	 mip_inf->c_rhs = (double *)realloc(mip_inf->c_rhs, DSIZE*alloc_num);
@@ -3620,6 +3922,15 @@ int add_col_cuts(lp_prob *p, OsiCuts *cutlist, int *bound_changes)
    LPdata       *lp_data = p->lp_data;
    var_desc **vars = lp_data->vars;
    const double big_bound = 1e25;
+   /* CglProbing replaces an infinite bound of an integer column with
+    * CGL_REASONABLE_INTEGER_BOUND (1.23456789e10) while it works, and its
+    * column cuts can return that value as an upper (or lower) bound. Taken
+    * as a real bound it is a "tightening" of an unbounded column, and Clp's
+    * dual simplex, warm started with ~80 such bounds in the LP, reported
+    * feasible node LPs as infeasible, so nodes holding the optimum were
+    * fathomed. Ignore column cut bounds of this size, as Cgl itself treats
+    * bounds of 1e10 or more as infinite. Dropping a column cut is safe. */
+   const double placeholder_bound = 1e10;
 
    num_col_cuts = cutlist->sizeColCuts();
    for (i=0; i<num_col_cuts; i++) {
@@ -3631,6 +3942,10 @@ int add_col_cuts(lp_prob *p, OsiCuts *cutlist, int *bound_changes)
       elements = const_cast<double *>(col_cut.lbs().getElements());
       for (j=0;j<col_cut.lbs().getNumElements();j++) {
          newb = elements[j];
+         if (newb <= -placeholder_bound) {
+            /* CglProbing's stand-in for an infinite bound, not a real one */
+            continue;
+         }
          if (newb > big_bound) {
             newb = big_bound;
          } else if (newb < -big_bound) {
@@ -3646,6 +3961,10 @@ int add_col_cuts(lp_prob *p, OsiCuts *cutlist, int *bound_changes)
       elements = const_cast<double *>(col_cut.ubs().getElements());
       for (j=0;j<col_cut.ubs().getNumElements();j++) {
          newb = elements[j];
+         if (newb >= placeholder_bound) {
+            /* CglProbing's stand-in for an infinite bound, not a real one */
+            continue;
+         }
          if (newb > big_bound) {
             newb = big_bound;
          } else if (newb < -big_bound) {

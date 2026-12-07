@@ -75,6 +75,10 @@ int sp_delete_solution (sp_desc *sp, int position)
       sp->solutions[i]->xlength = sp->solutions[i+1]->xlength;
       sp->solutions[i]->node_index = sp->solutions[i+1]->node_index;
    }
+   /* the vacated last slot must not keep pointers to the arrays that the
+      slot before it now owns */
+   sp->solutions[sp->num_solutions-1]->xind = NULL;
+   sp->solutions[sp->num_solutions-1]->xval = NULL;
    sp->solutions[sp->num_solutions-1]->xlength = 0;
    sp->num_solutions--;
    return 0;

@@ -1228,7 +1228,7 @@ int prep_delete_duplicate_rows_cols(PREPdesc *P, char check_rows,
 						0.0, 
 						etol))){
 		  rhs_obj = rhs[obj_ind] - rows[obj_ind].fixed_lhs_offset;
-		  rhs_row = rhs[row_ind] + rows[row_ind].fixed_lhs_offset;
+		  rhs_row = rhs[row_ind] - rows[row_ind].fixed_lhs_offset;
 		  delete_row = TRUE;
 		  if (sense[obj_ind] == 'E'){
 		     if (sense[row_ind] == 'E'){
@@ -1272,7 +1272,7 @@ int prep_delete_duplicate_rows_cols(PREPdesc *P, char check_rows,
 		  }
 	       } else if (diff_cnt == 1){
 		  rhs_obj = rhs[obj_ind] - rows[obj_ind].fixed_lhs_offset;
-		  rhs_row = rhs[row_ind] + rows[row_ind].fixed_lhs_offset;
+		  rhs_row = rhs[row_ind] - rows[row_ind].fixed_lhs_offset;
 		  diff_val = diff_obj_val - diff_row_val;
 		  new_bound = (rhs_obj - rhs_row)/diff_val;
 		  
@@ -4952,9 +4952,55 @@ int prep_fill_row_ordered(PREPdesc *P)
 	 sense[i] = 'L';
 	 rhs[i] = -rhs[i];
       }
-   }   
+   }
 
    return PREP_UNMODIFIED;
+}
+
+/*===========================================================================*\
+ * Turn the rows that prep_fill_row_ordered() changed from >= into <= back
+ * into >= rows: the coefficients (in the column and the row ordered
+ * matrix), the right hand side and the sense. With preprocessing level 2 or
+ * less, sym_presolve() works on the user's problem itself, and sym_solve()
+ * calls this when it is done, so that the problem is left as the user gave
+ * it. orig_sense is kept: the duals and rays stored in the tree belong to
+ * the <= rows, and the sensitivity analysis functions use it to tell which
+ * rows those are.
+\*===========================================================================*/
+
+void prep_restore_rows(MIPdesc *mip)
+{
+   int i, j, m, n;
+   char *flipped;
+
+   if (!mip || !mip->orig_sense || !mip->matbeg || !mip->sense){
+      return;
+   }
+   m = mip->m;
+   n = mip->n;
+   flipped = (char *) calloc(m, CSIZE);
+   for (i = 0; i < m; i++){
+      if (mip->orig_sense[i] == 'G' && mip->sense[i] == 'L'){
+	 flipped[i] = TRUE;
+	 mip->sense[i] = 'G';
+	 mip->rhs[i] = -mip->rhs[i];
+      }
+   }
+   for (j = 0; j < mip->matbeg[n]; j++){
+      if (flipped[mip->matind[j]]){
+	 mip->matval[j] = -mip->matval[j];
+      }
+   }
+   if (mip->row_matval && mip->row_matbeg){
+      for (i = 0; i < m; i++){
+	 if (flipped[i]){
+	    for (j = mip->row_matbeg[i]; j < mip->row_matbeg[i+1]; j++){
+	       mip->row_matval[j] = -mip->row_matval[j];
+	    }
+	 }
+      }
+   }
+   FREE(flipped);
 }
 /*===========================================================================*/
 /*===========================================================================*/
