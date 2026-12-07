@@ -3283,6 +3283,10 @@ void get_dual_ray(LPdata *lp_data)
    }else{
       double* ray = NULL;
    }
+   /* The caller of getDualRays() has to free the rays */
+   for (unsigned int k = 0; k < vRays.size(); k++){
+      delete [] vRays[k];
+   }
 }
 
 /*===========================================================================*/
