@@ -3532,8 +3532,14 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
 	 always initialized */
       mip_copy->mip_inf = 0;
       mip->cru_vars = 0;
-      mip->orig_sense = 0;
       mip->orig_ind = 0;
+      /* copied, not moved to the copy: tree_row_sign() needs it in both */
+      if (mip->orig_sense && mip->m){
+	 mip_copy->orig_sense = (char *) malloc(CSIZE * mip->m);
+	 memcpy(mip_copy->orig_sense, mip->orig_sense, CSIZE * mip->m);
+      }else{
+	 mip_copy->orig_sense = 0;
+      }
       if (mip->row_matbeg){
 	 mip_copy->row_matbeg  = (int *) malloc(ISIZE * (mip_copy->m + 1));
 	 mip_copy->row_matind = (int *)    malloc(ISIZE*mip_copy->nz);
@@ -3853,6 +3859,20 @@ sym_environment *create_copy_environment (sym_environment *env)
    
    return(env_copy);
 }   
+/*===========================================================================*/
+/*===========================================================================*\
+ * Preprocessing turns >= rows into <= rows (prep_fill_row_ordered()) before
+ * the tree is built, so the duals stored in the tree belong to the <= rows.
+ * After the solve, the user's problem has its >= rows again (see
+ * prep_restore_rows()). Return the factor (-1 or 1) that turns a stored
+ * dual of a row into that of the user's row.
+\*===========================================================================*/
+
+double tree_row_sign(MIPdesc *mip, int row)
+{
+   return(mip->orig_sense && mip->orig_sense[row] == 'G' ? -1.0 : 1.0);
+}
+
 
 /*===========================================================================*/
 /*===========================================================================*/
@@ -3868,7 +3888,8 @@ double get_lb_for_new_rhs(bc_node *root, MIPdesc *mip, int cnt, int *ind,
 
       root->C_LP = root->lower_bound;
       for(i=0; i<cnt; i++){ 
-	 root->C_LP += root->duals[ind[i]]*(val[i] - mip->rhs[ind[i]]);
+	 root->C_LP += tree_row_sign(mip, ind[i])*root->duals[ind[i]]*
+	    (val[i] - mip->rhs[ind[i]]);
       }
 
       for(i = 0; i < root->bobj.child_num; i++){
@@ -3890,7 +3911,7 @@ double get_lb_for_new_rhs(bc_node *root, MIPdesc *mip, int cnt, int *ind,
 	       }
 
 	       for(j=0; j<cnt; j++){
-		  child->C_LP += child->duals[ind[j]] *
+		  child->C_LP += tree_row_sign(mip, ind[j])*child->duals[ind[j]]*
 		     (val[j]- mip->rhs[ind[j]]);
 	       }
 	       child->B_IP = child->C_LP; 
