@@ -408,6 +408,35 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     }
   }
     
+  // Test the objective value of a problem minimized and maximized, with and without
+  // preprocessing; preprocessing fixes x to 1 and adds its objective to the constant, which
+  // has to respect that the objective of a maximization problem is negated
+  {
+    // 2x + y1 + 2y2 + 3y3 s.t. x >= 1, x + y3 <= 3, 3y1 + 5y2 + 7y3 <= 11,
+    // x in {0, 1}, y integer in [0, 3]: minimum 2 at x = 1, maximum 6 at x = 1, y2 = 2
+    CoinBigIndex start[] = {0, 2, 3, 4, 6};
+    int index[] = {0, 1, 2, 2, 1, 2};
+    double value[] = {1, 1, 3, 5, 1, 7};
+    double collb[] = {0, 0, 0, 0}, colub[] = {1, 3, 3, 3}, obj[] = {2, 1, 2, 3};
+    char rowsen[] = {'G', 'L', 'L'};
+    double rowrhs[] = {1, 3, 11}, rowrng[] = {0, 0, 0};
+    CoinRelFltEq eq;
+    for (int prep = 0; prep <= 5; prep += 5) {
+      for (int sense = 1; sense >= -1; sense -= 2) {
+        OsiSymSolverInterface m;
+        m.setSymParam(OsiSymVerbosity, -2);
+        m.setSymParam("prep_level", prep);
+        m.loadProblem(4, 3, start, index, value, collb, colub, obj, rowsen, rowrhs, rowrng);
+        for (int j = 0; j < 4; j++)
+          m.setInteger(j);
+        m.setObjSense(sense);
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal(), {}, "symphony", "objective sense and preprocessing: optimal");
+        OSIUNITTEST_ASSERT_ERROR(eq(m.getObjValue(), sense == 1 ? 2.0 : 6.0), {}, "symphony", "objective sense and preprocessing: objective value");
+      }
+    }
+  }
+
   // Do common solverInterface testing by calling the base class testing method.
 #if 0
   {
