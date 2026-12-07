@@ -533,6 +533,33 @@ int resolve_node(sym_environment *env, bc_node *node)
 /*===========================================================================*/
 /*===========================================================================*/
 
+/*
+ * Free the bound changes stored in the descriptions of root's subtree. They
+ * are tightenings found while solving (reduced cost fixing, probing, strong
+ * branching), and some are valid only for solutions better than the
+ * incumbent of the solve that found them.
+ */
+void ws_free_bound_changes(bc_node *root)
+{
+   int i;
+
+   if (!root){
+      return;
+   }
+   if (root->desc.bnd_change){
+      FREE(root->desc.bnd_change->index);
+      FREE(root->desc.bnd_change->lbub);
+      FREE(root->desc.bnd_change->value);
+      FREE(root->desc.bnd_change);
+   }
+   for (i = 0; i < root->bobj.child_num; i++){
+      ws_free_bound_changes(root->children[i]);
+   }
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
 int update_tree_bound(sym_environment *env, bc_node *root, int *cut_num, int *cuts_ind, char *cru_vars, 
 		      int change_type)
 {
