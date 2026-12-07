@@ -58,6 +58,18 @@ int sym_presolve(sym_environment *env)
    P->has_ub = env->has_ub;
    P->ub = env->ub;
 
+   /*
+    * Reducing the problem removes rows and columns. A warm start and
+    * sensitivity analysis refer to rows and columns by their index, and the
+    * next solve preprocesses the changed problem again, which may remove
+    * others. So leave the rows and columns as they are.
+    */
+   if (env->par.tm_par.warm_start ||
+       env->par.tm_par.keep_description_of_pruned == KEEP_IN_MEMORY ||
+       env->par.tm_par.sensitivity_analysis){
+      P->params.reduce_mip = FALSE;
+   }
+
    if (P->mip){
       termcode = prep_solve_desc(P);
    }
