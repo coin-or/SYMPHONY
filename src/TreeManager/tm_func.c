@@ -1656,7 +1656,8 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
 #ifdef SENSITIVITY_ANALYSIS
          //Anahita
          child->intcpt = bobj->intcpt[i];
-         if (tm->par.sensitivity_rhs){ //&& //Anahita 
+         /* duals and dj are NULL if the LP process didn't keep them */
+         if (tm->par.sensitivity_rhs && bobj->duals){ //&& //Anahita 
             //action[i] != PRUNE_THIS_CHILD_INFEASIBLE){
             child->duals = bobj->duals[i];
             bobj->duals[i] = 0;
@@ -1666,7 +1667,7 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
                bobj->rays[i] = 0;
             }
          }
-         if (tm->par.sensitivity_bounds){
+         if (tm->par.sensitivity_bounds && bobj->dj){
             //Ted
             child->dj = bobj->dj[i];
             bobj->dj[i] = 0;
