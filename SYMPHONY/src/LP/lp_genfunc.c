@@ -2350,6 +2350,25 @@ int update_cut_parameters(lp_prob *p)
 }
 
 /*===========================================================================*/
+/*
+ * The argument of CglProbing::setUsingObjective(). With 1, CglProbing uses
+ * the objective and the cutoff, so its cuts and bounds are valid only for
+ * solutions better than the incumbent, and they are kept in the tree. After
+ * a change of the objective, sym_warm_solve() would then miss the new
+ * optimum; it refuses objective changes only when reduced cost fixing is
+ * on. So when the tree is kept and reduced cost fixing is off, return -1:
+ * CglProbing uses the cutoff unless this is negative (0 is not enough).
+ */
+static int probing_using_objective(lp_prob *p)
+{
+   if (p->par.keep_description_of_pruned == KEEP_IN_MEMORY &&
+       !p->par.do_reduced_cost_fixing){
+      return -1;
+   }
+   return 1;
+}
+
+/*===========================================================================*/
 int generate_cgl_cuts_new(lp_prob *p, int *num_cuts, cut_data ***cuts, 
       int send_to_pool, int *bound_changes)
 {
@@ -2547,7 +2566,7 @@ int should_use_cgl_generator(lp_prob *p, int *should_generate,
 	 if(data_par->use_chain_strategy){
 	    probing->setRowCuts(3); 
 	    probing->setMode(2);
-	    probing->setUsingObjective(1);
+	    probing->setUsingObjective(probing_using_objective(p));
 	    
 	    probing->setMaxPassRoot(1);
 	    if(p->bc_level < 1){
@@ -2634,7 +2653,7 @@ int should_use_cgl_generator(lp_prob *p, int *should_generate,
 
 	    probing->setRowCuts(3); 
 	    probing->setMode(2);
-	    probing->setUsingObjective(1);
+	    probing->setUsingObjective(probing_using_objective(p));
 	    
 	    if (p->bc_index < 1 &&
 		!p->lp_data->cgl.probing_is_expensive) {
