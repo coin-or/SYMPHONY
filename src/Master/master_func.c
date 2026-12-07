@@ -573,6 +573,7 @@ int resolve_node(sym_environment *env, bc_node *node)
       FREE(desc);
    }
    node->lower_bound = lp_data->objval;
+   FREE(lp_data->rows);
    free_lp_arrays(lp_data);
    close_lp_solver(lp_data);  
    FREE(lp_data);
@@ -2854,6 +2855,8 @@ double check_feasibility_new_rhs(bc_node *node, MIPdesc *mip, branch_desc *bpath
    if ((retval = dual_simplex(lp_data, &iterd)) == LP_OPTIMAL){
       *objval = lp_data->objval;
    }
+   FREE(lp_data->rows);
+   free_lp_arrays(lp_data);
    close_lp_solver(lp_data);   
 
    lp_data->mip = NULL;
