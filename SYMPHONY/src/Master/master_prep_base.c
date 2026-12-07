@@ -5110,7 +5110,7 @@ int prep_cleanup_desc(PREPdesc *P)
 	 if(termcode == PREP_UNMODIFIED){
 	   mip->fixed_n = fixed_nz;
 	   mip->fixed_zero = fixed_zero; 
-	   mip->obj_offset = mip->mip_inf->sum_obj_offset + obj_offset;     
+	   mip->obj_offset += mip->mip_inf->sum_obj_offset + obj_offset;     
 	   return PREP_SOLVED;
 	 }else{
 	   mip->fixed_n = 0;
@@ -5334,7 +5334,8 @@ int prep_cleanup_desc(PREPdesc *P)
    mip->n = col_num;
    mip->m = row_num;
    mip->nz = col_nz;
-   mip->obj_offset = mip->mip_inf->sum_obj_offset + obj_offset;     
+   /* add to the constant the problem came with (e.g. from an MPS file), don't replace it */
+   mip->obj_offset += mip->mip_inf->sum_obj_offset + obj_offset;     
    mip->fixed_n = fixed_nz;
    mip->fixed_zero = fixed_zero;
    
