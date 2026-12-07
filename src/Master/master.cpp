@@ -1892,6 +1892,11 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
 	 env->ub = env->mc_ub;
       }
       
+      /* The tree's bound changes may cut off the new optimum */
+      if (env->mip->change_num){
+         ws_free_bound_changes(env->warm_start->rootnode);
+      }
+
       for(i = 0; i < env->mip->change_num; i++){
 	 change_type = env->mip->change_type[i];
 	 if(change_type == RHS_CHANGED || change_type == COL_BOUNDS_CHANGED || 
