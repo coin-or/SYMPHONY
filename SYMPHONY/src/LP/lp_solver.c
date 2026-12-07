@@ -3922,13 +3922,21 @@ int read_lp(MIPdesc *mip, char *infile, char *probname, int verbosity)
       mip->colname[j][MAX_NAME_SIZE-1] = 0;
    }
 
-   if (mip->obj_sense == SYM_MAXIMIZE){
+   if (lp.wasMaximization()){
+      /* CoinLpIO has negated the objective to minimize, which is how a
+	 maximization problem is stored */
+      mip->obj_sense = SYM_MAXIMIZE;
+   }else if (mip->obj_sense == SYM_MAXIMIZE){
       for (j = 0; j < mip->n; j++){
 	 mip->obj[j] *= -1.0;
       }
    }
 
-   mip->obj_offset = -lp.objectiveOffset();
+   /* the CoinLpIO of CoinUtils 2.11 gives the objective constant itself
+      (unlike CoinMpsIO, which gives minus the constant), and it does so in
+      the original sense also for a maximization problem, which is how it is
+      kept */
+   mip->obj_offset = lp.objectiveOffset();
 
    return 0;
 }

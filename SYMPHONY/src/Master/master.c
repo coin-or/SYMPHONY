@@ -4130,7 +4130,9 @@ int sym_set_obj_sense(sym_environment *env, int sense)
    if (sense==-1 && env->mip->obj_sense != SYM_MAXIMIZE ){
       for (i = 0; i < env->mip->n; i++){
 	 env->mip->obj[i] *= -1.0;
-	 env->mip->obj2[i] *= -1.0;
+	 if (env->mip->obj2){ /* there is a second objective only if one was given */
+	    env->mip->obj2[i] *= -1.0;
+	 }
       }
       env->mip->obj_sense = SYM_MAXIMIZE;
    }
@@ -4138,7 +4140,9 @@ int sym_set_obj_sense(sym_environment *env, int sense)
       /* assume it to be min problem */
       for (i = 0; i < env->mip->n; i++){
 	 env->mip->obj[i] *= -1.0;
-	 env->mip->obj2[i] *= -1.0;
+	 if (env->mip->obj2){ /* there is a second objective only if one was given */
+	    env->mip->obj2[i] *= -1.0;
+	 }
       }
       env->mip->obj_sense = SYM_MINIMIZE;
    }
