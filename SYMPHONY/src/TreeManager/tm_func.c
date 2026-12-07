@@ -1587,8 +1587,10 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
          }
       }
 
+      /* Unless pruned children are kept in memory, purge_pruned_nodes()
+         has freed a pruned child */
       if (node_status == NODE_STATUS__CANDIDATE ||
-          tm->par.keep_description_of_pruned != DISCARD){
+          tm->par.keep_description_of_pruned == KEEP_IN_MEMORY){
          desc = &child->desc;
          
          if (node->desc.basis.basis_exists){
@@ -1627,6 +1629,17 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
       }
 
       if (node_status == NODE_STATUS__PRUNED){
+         if (tm->par.keep_description_of_pruned == KEEP_IN_MEMORY){
+            /* The child stays in node->children[i], where it matches the
+               branching information in bobj, but it isn't a candidate */
+            if (*keep == i){
+               /*We pruned the child we were supposed to keep*/
+               dive = DO_NOT_DIVE;
+            }
+            continue;
+         }
+         /* purge_pruned_nodes() has moved the last child to position i (in
+            node->children and bobj), so do the same here */
          if (--child_num == 0){
             *keep = -1;
             return(DO_NOT_DIVE);
