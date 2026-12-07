@@ -887,6 +887,19 @@ int sym_solve(sym_environment *env)
 	 printf("branch_on_cuts. Turning it off.\n");
       }
       env->par.lp_par.should_use_rel_br = FALSE;
+#ifdef SENSITIVITY_ANALYSIS
+   }else if (env->par.tm_par.sensitivity_bounds ||
+	     env->par.tm_par.sensitivity_rhs){
+      /* Reliability branching doesn't keep the reduced costs and duals of
+       * the children it creates, which the tree manager stores in them for
+       * sensitivity analysis (strong branching does). */
+      if (env->par.lp_par.should_use_rel_br == TRUE &&
+	  env->par.verbosity >= 0){
+	 printf("Warning: reliability branching can not be used with ");
+	 printf("sensitivity_bounds or sensitivity_rhs. Turning it off.\n");
+      }
+      env->par.lp_par.should_use_rel_br = FALSE;
+#endif
    }else if (env->par.lp_par.should_use_rel_br == -1){
       if (env->par.tm_par.max_active_nodes > 2){
 	 env->par.lp_par.should_use_rel_br = FALSE;
@@ -936,9 +949,14 @@ int sym_solve(sym_environment *env)
    if(termcode == PREP_INFEAS || termcode == PREP_UNBOUNDED ||
       termcode == PREP_SOLVED || termcode == PREP_NUMERIC_ERROR ||
       termcode == PREP_OTHER_ERROR){
-      
-      env->mip = env->orig_mip;
-      env->orig_mip = 0;      
+
+      if (env->orig_mip){
+	 env->mip = env->orig_mip;
+	 env->orig_mip = 0;
+      }else{
+	 /* preprocessing worked on the user's problem */
+	 prep_restore_rows(env->mip);
+      }
       
       if(termcode == PREP_INFEAS){
 	 if (env->par.verbosity >= -1 ){
@@ -1291,8 +1309,13 @@ int sym_solve(sym_environment *env)
       
       free_tm(tm);
 
+      if (!env->orig_mip){
+	 /* preprocessing worked on the user's problem */
+	 prep_restore_rows(env->mip);
+      }
+
       env->termcode = termcode;
-      
+
       return(termcode);
    }
    
@@ -1700,11 +1723,13 @@ int sym_solve(sym_environment *env)
       
 #ifndef USE_SYM_APPLICATION
    
-   if(env->par.prep_par.level > 0){
-      if(env->orig_mip){
-	 env->mip = env->orig_mip;
-	 env->orig_mip = 0;
-      }
+   if(env->par.prep_par.level > 0 && env->orig_mip){
+      env->mip = env->orig_mip;
+      env->orig_mip = 0;
+   }else{
+      /* With level <= 2, preprocessing worked on the user's problem: turn
+	 its >= rows back from the <= rows it made of them */
+      prep_restore_rows(env->mip);
    }
 
 #endif
@@ -5574,13 +5599,13 @@ int sym_get_int_param(sym_environment *env, const char *key, int *value)
       return(0);
    }
    else if (strcmp(key, "sensitivity_bounds") == 0 ||
-	    strcmp(key, "TM_sensitivity_analysis") == 0 ){
-      *value = tm_par->sensitivity_analysis;
+	    strcmp(key, "TM_sensitivity_bounds") == 0 ){
+      *value = tm_par->sensitivity_bounds;
       return(0);
    }
    else if (strcmp(key, "sensitivity_rhs") == 0 ||
 	    strcmp(key, "TM_sensitivity_rhs") == 0 ){
-      *value = tm_par->sensitivity_analysis;
+      *value = tm_par->sensitivity_rhs;
       return(0);
    }else if (strcmp(key, "output_mode") == 0 ||
 	    strcmp(key, "TM_output_mode") == 0){
@@ -6635,7 +6660,7 @@ int sym_get_dual_pruned(sym_environment *env, double ** dual_pieces,
 	    //set the objective
 	    dual_pieces[0][0] =  env->warm_start->rootnode->lower_bound;
 	    for(i=0; i<env->mip->m; i++){ 
-	       dual_pieces[0][i+1]=
+	       dual_pieces[0][i+1]= tree_row_sign(env->mip, i)*
 		  env->warm_start->rootnode->duals[i];
 	    }	    
 	  } else { 

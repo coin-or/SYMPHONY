@@ -308,6 +308,9 @@ int prep_initialize_mipinfo(PREPdesc *P);
 /* get the row oriented matrix description*/
 int prep_fill_row_ordered(PREPdesc *P);
 
+/* turn the rows prep_fill_row_ordered() made <= back into >= rows */
+void prep_restore_rows(MIPdesc *mip);
+
 /* final touchup on the description*/
 int prep_cleanup_desc(PREPdesc *P);
 

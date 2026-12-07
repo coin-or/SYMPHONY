@@ -337,17 +337,15 @@ int fathom_branch(lp_prob *p)
       }
       p->objval = lp_data->objval;
       #ifdef SENSITIVITY_ANALYSIS
-      // Save for later, since they get over-written during branching
+      // Save for later, since they get over-written during branching.
+      // maxm and maxn grow when cuts (or columns) are added, so the copies
+      // are resized every time, not only allocated once.
       if (p->par.sensitivity_rhs){
-	 if (!p->dualsol){
-	    p->dualsol = (double *) malloc(lp_data->maxm * DSIZE);
-	 }
+	 p->dualsol = (double *) realloc(p->dualsol, lp_data->maxm * DSIZE);
 	 memcpy(p->dualsol, lp_data->dualsol, lp_data->maxm * DSIZE);
       }
       if (p->par.sensitivity_bounds){
-	 if(!p->dj){
-	    p->dj = (double *) malloc(lp_data->maxn * DSIZE);
-	 }
+	 p->dj = (double *) realloc(p->dj, lp_data->maxn * DSIZE);
 	 memcpy(p->dj, lp_data->dj, lp_data->maxn * DSIZE);
       }
       #endif

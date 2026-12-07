@@ -110,6 +110,29 @@ int add_violated_slacks(lp_prob *p, int cand_num, branch_obj **candidates)
    return( p->waiting_row_num == 0 ? 0 : add_best_waiting_rows(p) );
 }
 
+/*===========================================================================*\
+ * TRUE once the time limit has passed (the same test as at the end of
+ * fathom_branch()). Strong branching solves many LPs in a row, and
+ * fathom_branch() only checks the time between them. Clp gives up on a
+ * factorization when its deadline (the time limit, see set_timelim())
+ * passes and can leave it incomplete; the next LP solve may then crash
+ * (OsiClpSolverInterface::resolve() copies it into the smaller model it
+ * solves). So once the time limit has passed, strong branching solves no
+ * more LPs: select_branching_object() returns DO_NOT_BRANCH, and
+ * fathom_branch() sends the node back as interrupted by the time limit.
+\*===========================================================================*/
+
+static int time_limit_passed(lp_prob *p)
+{
+#ifdef COMPILE_IN_LP
+   return(p->tm->par.time_limit >= 0.0 &&
+	  wall_clock(NULL) - p->tm->start_time >= p->tm->par.time_limit);
+#else
+   return(p->par.time_limit >= 0.0 &&
+	  wall_clock(NULL) - p->start_time >= p->par.time_limit);
+#endif
+}
+
 /*===========================================================================*/
 
 int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
@@ -145,6 +168,7 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
    int itlim = 0, cnum = 0;
 #endif
    int should_use_hot_starts = FALSE, unmark_hs = TRUE;
+   int time_is_up = FALSE; /* see time_limit_passed() */
    double total_time = 0;
    double st_time = 0;
    int total_iters, should_continue;//, max_iter_num;
@@ -808,6 +832,10 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 
       for (i=0; i<cand_num; i++) {
 	//printf("cand - %i \n", i);
+	 if (time_limit_passed(p)){
+	    time_is_up = TRUE;
+	    break;
+	 }
 	 branch_var = p->br_rel_cand_list[i];
          lb = vars[branch_var]->new_lb;
          ub = vars[branch_var]->new_ub;
@@ -1176,7 +1204,8 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 
 
       // experimental - sos branching - not tested
-      if(p->par.use_sos_branching && !both_children_inf && p->mip->mip_inf && 
+      if(p->par.use_sos_branching && !both_children_inf && !time_is_up &&
+	 p->mip->mip_inf &&
 	 1.0*p->mip->mip_inf->binary_var_num/(p->mip->n + 1) > 0.5 && 
 	 p->bc_level <= p->par.sos_branching_max_level && p->mip->mip_inf->binary_sos_row_num){
 	
@@ -1467,7 +1496,7 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
       FREE(down_violation_cnt);
       FREE(violation_col_size);
 
-      if (both_children_inf || num_bnd_changes > 0) {
+      if (both_children_inf || num_bnd_changes > 0 || time_is_up) {
          FREE(best_can);
          FREE(candidates);
          *candidate = NULL;
@@ -1626,6 +1655,10 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
                   break;
                }
                check_ub(p);
+	       if (time_limit_passed(p)){
+		  time_is_up = TRUE;
+		  break;
+	       }
                /* The original basis is in lp_data->lpbas */
 	       if (!p->par.cuts_strong_branch){
 		  if (should_use_hot_starts) {
@@ -1648,7 +1681,7 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 		  double quality, *tmp_matval, *matval;
 		  cut_pool *cp = p->tm->cpp[p->cut_pool];
 		  cp_cut_data **cp_cut;
-		  while (keep_going){
+		  while (keep_going && (iter_num == 0 || !time_limit_passed(p))){
 		     if (should_use_hot_starts) {
 			can->termcode[j] = solve_hotstart(lp_data, can->iterd+j);
 			total_iters+=*(can->iterd+j);
@@ -1816,6 +1849,10 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
                change_row(lp_data, branch_row,
                      can->sense[j], can->rhs[j], can->range[j]);
                check_ub(p);
+	       if (time_limit_passed(p)){
+		  time_is_up = TRUE;
+		  break;
+	       }
                /* The original basis is in lp_data->lpbas */
                can->termcode[j] = dual_simplex(lp_data, can->iterd+j);
                p->lp_stat.lp_calls++;
@@ -1916,6 +1953,12 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
             cut = rows[branch_row].cut;
             change_row(lp_data, branch_row, cut->sense, cut->rhs, cut->range);
             free_row_set(lp_data, 1, &branch_row);
+            break;
+         }
+
+         if (time_is_up){
+            /* Not all of can's children were solved: drop it */
+            free_candidate(candidates + i);
             break;
          }
 
@@ -2093,6 +2136,13 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
       }
    }
    FREE(candidates);
+
+   if (time_is_up){
+      /* See time_limit_passed(): don't branch */
+      free_candidate(&best_can);
+      *candidate = NULL;
+      return(DO_NOT_BRANCH);
+   }
 
    if (p->par.keep_description_of_pruned == KEEP_IN_MEMORY){
       indices = lp_data->tmp.i1;
@@ -2654,6 +2704,16 @@ int strong_branch(lp_prob *p, int branch_var, double lb, double ub,
    /* the basis that select_branching_object() saved before strong branching */
    int *cstat = lp_data->cstat;
    int *rstat = lp_data->rstat;
+
+   if (time_limit_passed(p)){
+      /* Don't solve the LP (see time_limit_passed()). The node's LP value
+         is a bound for the child; the callers in reliability branching skip
+         the candidate, as for an abandoned LP. */
+      *obj = p->objval;
+      *termstatus = LP_TIME_LIMIT;
+      *iterd = 0;
+      return(LP_TIME_LIMIT);
+   }
 
    // TODO: LP_ABANDONED
    /* change the lb and ub */
