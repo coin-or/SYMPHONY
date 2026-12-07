@@ -124,6 +124,7 @@ int process_own_messages_u PROTO((sym_environment *env, int msgtag));
 /*===========================================================================*/
 
 int resolve_node PROTO((sym_environment *env, bc_node * node));
+void ws_free_bound_changes PROTO((bc_node *root));
 int update_tree_bound PROTO((sym_environment *env, bc_node *root, int *cut_num, 
 			      int *cut_ind, char *cru_vars, int change_type));
 void register_cuts PROTO((bc_node *root, int *cut_num,  int *cuts_ind));
