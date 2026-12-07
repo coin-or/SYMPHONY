@@ -5110,7 +5110,8 @@ int prep_cleanup_desc(PREPdesc *P)
 	 if(termcode == PREP_UNMODIFIED){
 	   mip->fixed_n = fixed_nz;
 	   mip->fixed_zero = fixed_zero; 
-	   mip->obj_offset += mip->mip_inf->sum_obj_offset + obj_offset;     
+	   mip->obj_offset += (mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+	      (mip->mip_inf->sum_obj_offset + obj_offset);
 	   return PREP_SOLVED;
 	 }else{
 	   mip->fixed_n = 0;
@@ -5334,8 +5335,12 @@ int prep_cleanup_desc(PREPdesc *P)
    mip->n = col_num;
    mip->m = row_num;
    mip->nz = col_nz;
-   /* add to the constant the problem came with (e.g. from an MPS file), don't replace it */
-   mip->obj_offset += mip->mip_inf->sum_obj_offset + obj_offset;     
+   /* add to the constant the problem came with (e.g. from an MPS file), don't
+      replace it; the objective of the fixed variables comes from mip->obj,
+      which is negated for a maximization problem, whereas the constant is in
+      the original sense */
+   mip->obj_offset += (mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+      (mip->mip_inf->sum_obj_offset + obj_offset);
    mip->fixed_n = fixed_nz;
    mip->fixed_zero = fixed_zero;
    
@@ -5528,9 +5533,7 @@ int prep_report(PREPdesc *P, int termcode)
 	 break;
        case PREP_SOLVED:
 	 printf("Preprocessing found the optimum:\n");	  	  	 
-	 printf("Solution Cost: %.10f\n:", 
-		mip->obj_sense == SYM_MAXIMIZE ? -(mip->obj_offset) : 
-		mip->obj_offset);
+	 printf("Solution Cost: %.10f\n:", mip->obj_offset);
 	 if (mip->colname){ 
 	    printf("+++++++++++++++++++++++++++++++++++++++++++++++++++\n");
 	    printf("Column names and values of nonzeros in the solution\n");
