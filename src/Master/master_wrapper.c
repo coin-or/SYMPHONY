@@ -638,6 +638,8 @@ int display_solution_u(sym_environment *env, int thread_num)
    int user_res, i, n; 
    lp_sol sol;
    char **colname;
+   /* the constant of the problem the solution's objective value is for */
+   double obj_offset = env->mip->obj_offset;
    
    memset(&sol, 0, sizeof(lp_sol));
    
@@ -662,6 +664,13 @@ int display_solution_u(sym_environment *env, int thread_num)
       if (env->par.multi_criteria){
 	 env->obj[0] = env->tm->lpp[thread_num]->obj[0];
 	 env->obj[1] = env->tm->lpp[thread_num]->obj[1];
+      }
+   }else{
+      /* preprocessing solved the problem, so there was no search; as in
+	 sym_get_obj_val(), the value is for the preprocessed problem */
+      sol = env->best_sol;
+      if (env->prep_mip){
+	 obj_offset = env->prep_mip->obj_offset;
       }
    }
 #else
@@ -689,8 +698,7 @@ int display_solution_u(sym_environment *env, int thread_num)
       printf("Second Objective: %.10f\n", env->obj[1]);
    }else{
       printf("Solution Cost: %.10f\n", env->mip->obj_sense == SYM_MINIMIZE ? 
-	     sol.objval + env->mip->obj_offset : 
-	     -sol.objval + env->mip->obj_offset);
+	     sol.objval + obj_offset : -sol.objval + obj_offset);
    }
    qsort_id(sol.xind, sol.xval, sol.xlength);
 
