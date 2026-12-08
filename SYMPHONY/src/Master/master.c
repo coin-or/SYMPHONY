@@ -965,6 +965,10 @@ int sym_solve(sym_environment *env)
       env->best_sol_above_ub = env->has_ub &&
 	 sol_ub > env->ub + 1e-9*MAX(1.0, fabs(env->ub));
    }
+   /* The bound is in env->ub now. (The solve may also return early, when
+      preprocessing solves the problem, and preprocessing may replace the
+      solution.) */
+   env->best_sol_from_user = FALSE;
 
    /* we send environment in just because we may need to 
       update rootdesc and so...*/
