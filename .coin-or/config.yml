@@ -42,6 +42,10 @@ Dependencies:
     URL: https://github.com/coin-or-tools/ThirdParty-Glpk
     Version: 1.10
     Required: Optional
+  - Description: ThirdParty wrapper for building PaPILO (presolver; needs the Boost headers)
+    URL: https://github.com/coin-or-tools/ThirdParty-Papilo
+    Version: master
+    Required: Optional
   - Description: Sample data files
     URL: https://github.com/coin-or-tools/Data-Sample
     Version: 1.2
