@@ -196,6 +196,7 @@ int sym_reset_environment(sym_environment *env)
    env->mip = (MIPdesc *) calloc(1, sizeof(MIPdesc));
 
    env->mip->obj_sense = obj_sense;
+   env->obj_offset_added = 0.0; /* the new problem has no constant yet */
 
    return(FUNCTION_TERMINATED_NORMALLY);
 }
@@ -910,6 +911,13 @@ int sym_solve(sym_environment *env)
 
    env->mip->is_modified = FALSE;
    
+   /* Add the obj_offset parameter to the problem's constant before
+      preprocessing, which adds the objective of the variables it fixes and
+      may solve the problem. The problem keeps the constant for the next
+      solve, so add only the change since the last one. */
+   env->mip->obj_offset += env->obj_offset - env->obj_offset_added;
+   env->obj_offset_added = env->obj_offset;
+
    /* we send environment in just because we may need to 
       update rootdesc and so...*/
 
@@ -1116,10 +1124,6 @@ int sym_solve(sym_environment *env)
    env->tm = tm = (tm_prob *) calloc(1, sizeof(tm_prob));
 
    tm->par = env->par.tm_par;
-
-   if(env->obj_offset){
-      env->mip->obj_offset += env->obj_offset;
-   }
 
    /* if an upper bound is set, it should also include the obj_offset, 
       so adjust; the obj_offset is in the original sense, so it is negated in
