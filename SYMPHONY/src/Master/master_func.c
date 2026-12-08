@@ -4846,6 +4846,8 @@ void free_master(sym_environment *env)
    
    FREE(env->best_sol.xind);
    FREE(env->best_sol.xval);
+   env->best_sol.xlength = 0;
+   env->best_sol.has_sol = FALSE;
    
    if ((tmp = env->mip)){
       free_mip_desc(env->mip);
