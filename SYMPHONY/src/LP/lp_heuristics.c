@@ -2519,8 +2519,10 @@ int round_solution(lp_prob *p, LPdata *lp_data, double *solutionValue,
    double granularity = p->par.granularity; 
    //double *lower, *upper;
    double *solution, *objective;
-   double direction = p->mip->obj_sense == SYM_MINIMIZE ? 1: -1 ;
-   double newSolutionValue = direction*lp_data->objval;
+   /* p->mip->obj and the LP's value are in the minimization form already
+      (negated for a maximization problem), unlike the solver's objective in
+      the Cbc heuristic this comes from: no direction */
+   double newSolutionValue = lp_data->objval;
    double solAcceptTol = MAX(granularity - primalTolerance, 100*primalTolerance);
    double *element, *elementByRow;
    int * integerVariable, row_ind, elem_ind;
@@ -2650,7 +2652,7 @@ int round_solution(lp_prob *p, LPdata *lp_data, double *solutionValue,
       if (fabs(floor(value+0.5)-value)>integerTolerance) {
 	 double below = floor(value);
 	 double newValue=newSolution[iColumn];
-	 double cost = direction * objective[iColumn];
+	 double cost = objective[iColumn];
 	 double move;
 	 if (cost>0.0) {
 	    // try up
@@ -2709,14 +2711,14 @@ int round_solution(lp_prob *p, LPdata *lp_data, double *solutionValue,
 		  if ((currentValue-lowerValue)*absElement>=absInfeasibility) {
 		     // possible - check if integer
 		     double distance = absInfeasibility/absElement;
-		     double thisCost = -direction*objective[iColumn]*distance;
+		     double thisCost = -objective[iColumn]*distance;
 		     if (p->mip->is_int[iColumn]) {
 			distance = ceil(distance-primalTolerance);
 			if (currentValue-distance>=lowerValue-primalTolerance) {
 			   if (absInfeasibility-distance*absElement< -gap-primalTolerance)
 			      thisCost=1.0e100; // no good
 			   else
-			      thisCost = -direction*objective[iColumn]*distance;
+			      thisCost = -objective[iColumn]*distance;
 			} else {
 			   thisCost=1.0e100; // no good
 			}
@@ -2734,14 +2736,14 @@ int round_solution(lp_prob *p, LPdata *lp_data, double *solutionValue,
 		  if ((upperValue-currentValue)*absElement>=absInfeasibility) {
 		     // possible - check if integer
 		     double distance = absInfeasibility/absElement;
-		     double thisCost = direction*objective[iColumn]*distance;
+		     double thisCost = objective[iColumn]*distance;
 		     if (p->mip->is_int[iColumn]) {
 			distance = ceil(distance-primalTolerance);
 		//assert (currentValue-distance<=upperValue+primalTolerance);
 			if (absInfeasibility-distance*absElement< -gap-primalTolerance)
 			   thisCost=1.0e100; // no good
 			else
-			   thisCost = direction*objective[iColumn]*distance;
+			   thisCost = objective[iColumn]*distance;
 		     }
 		     if (thisCost<bestCost) {
 			bestCost=thisCost;
@@ -2787,7 +2789,7 @@ int round_solution(lp_prob *p, LPdata *lp_data, double *solutionValue,
 	    int iColumn = integerVariable[i];
 	    //double value=newSolution[iColumn];
 	    //assert (fabs(floor(value+0.5)-value)<integerTolerance);
-	    double cost = direction * objective[iColumn];
+	    double cost = objective[iColumn];
 	    double move=0.0;
 	    if (cost>0.0)
 	       move = -1.0;
@@ -2890,8 +2892,8 @@ int local_search(lp_prob *p, double *solutionValue, double *colSolution,
    int returnCode = 0, numberIntegers = 0;
    double primalTolerance = lp_data->lpetol;
    double *solution = colSolution, *objective;
-   double direction = p->mip->obj_sense == SYM_MINIMIZE ? 1: -1 ;
-   double newSolutionValue = direction*(*solutionValue);
+   /* in the minimization form already, as in round_solution() */
+   double newSolutionValue = *solutionValue;
    double *element, *elementByRow;
    int * integerVariable, *rowStart;
    int *row, *columnStart, *columnLength, *column, *rowLength;
@@ -3104,7 +3106,7 @@ int local_search(lp_prob *p, double *solutionValue, double *colSolution,
     if (nearest>originalLower) {
       //      used_[iColumn]=1;
     }
-    cost[i] = direction*objective[iColumn];
+    cost[i] = objective[iColumn];
     int iway=0;
     
     if (value>originalLower+0.5) 
