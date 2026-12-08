@@ -51,6 +51,8 @@ typedef struct SYM_ENVIRONMENT{
    double           ub_estimate;
    double           lb;   
    double           obj_offset;
+   double           obj_offset_added; /* the part of obj_offset that sym_solve()
+                                         has added to the constant of mip */
    char             granularity_auto; /* TRUE if the granularity was detected
                                          from the objective in sym_solve() and
                                          not set by the user, so it has to be

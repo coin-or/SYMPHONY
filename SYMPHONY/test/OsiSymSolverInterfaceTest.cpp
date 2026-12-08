@@ -421,18 +421,26 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     char rowsen[] = {'G', 'L', 'L'};
     double rowrhs[] = {1, 3, 11}, rowrng[] = {0, 0, 0};
     CoinRelFltEq eq;
-    for (int prep = 0; prep <= 5; prep += 5) {
-      for (int sense = 1; sense >= -1; sense -= 2) {
-        OsiSymSolverInterface m;
-        m.setSymParam(OsiSymVerbosity, -2);
-        m.setSymParam("prep_level", prep);
-        m.loadProblem(4, 3, start, index, value, collb, colub, obj, rowsen, rowrhs, rowrng);
-        for (int j = 0; j < 4; j++)
-          m.setInteger(j);
-        m.setObjSense(sense);
-        m.branchAndBound();
-        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal(), {}, "symphony", "objective sense and preprocessing: optimal");
-        OSIUNITTEST_ASSERT_ERROR(eq(m.getObjValue(), sense == 1 ? 2.0 : 6.0), {}, "symphony", "objective sense and preprocessing: objective value");
+    // with a constant 5, given through OsiObjOffset (minus the constant), the
+    // objective value has to include it once, also when solving again and when
+    // preprocessing solves the problem (minimizing it with prep_level 5)
+    for (int constant = 0; constant <= 5; constant += 5) {
+      for (int prep = 0; prep <= 5; prep += 5) {
+        for (int sense = 1; sense >= -1; sense -= 2) {
+          OsiSymSolverInterface m;
+          m.setSymParam(OsiSymVerbosity, -2);
+          m.setSymParam("prep_level", prep);
+          m.loadProblem(4, 3, start, index, value, collb, colub, obj, rowsen, rowrhs, rowrng);
+          for (int j = 0; j < 4; j++)
+            m.setInteger(j);
+          m.setDblParam(OsiObjOffset, -constant);
+          m.setObjSense(sense);
+          for (int solve = 0; solve < 2; solve++) {
+            m.branchAndBound();
+            OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal(), {}, "symphony", "objective sense and preprocessing: optimal");
+            OSIUNITTEST_ASSERT_ERROR(eq(m.getObjValue(), (sense == 1 ? 2.0 : 6.0) + constant), {}, "symphony", "objective sense and preprocessing: objective value");
+          }
+        }
       }
     }
   }
