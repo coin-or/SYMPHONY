@@ -2055,7 +2055,10 @@ int sym_mc_solve(sym_environment *env)
        case 0:
        case 1: 
 	  sym_set_int_param(env, "do_reduced_cost_fixing", TRUE);      
-	  sym_set_int_param(env, "keep_warm_start", FALSE);
+	  /* Keep the tree: the warm solves below need it, and
+	     sym_warm_solve() solves from scratch without it. (This used to
+	     set keep_warm_start to FALSE, which kept the tree anyway: the
+	     value was not read as a number.) */
        case 2:
 	  ws1=ws2=ws;
 	  break;
