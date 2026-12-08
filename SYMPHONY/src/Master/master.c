@@ -1153,16 +1153,19 @@ int sym_solve(sym_environment *env)
    }
 
    /* if an upper bound is set, it should also include the obj_offset, 
-      so adjust */
+      so adjust; the obj_offset is in the original sense, so it is negated in
+      the (negated) objective of a maximization problem */
    
    if ((tm->has_ub = env->has_ub)){
-     env->ub -= env->mip->obj_offset;
+     env->ub -= (env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+	env->mip->obj_offset;
      tm->ub = env->ub;
    } else {
      env->ub = - (MAXDOUBLE / 2);
    }
    if ((tm->has_ub_estimate = env->has_ub_estimate)){
-     env->ub_estimate -= env->mip->obj_offset;
+     env->ub_estimate -= (env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+	env->mip->obj_offset;
      tm->ub_estimate = env->ub_estimate;
    }
    tm->lb = env->lb;
