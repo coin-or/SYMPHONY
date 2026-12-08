@@ -2219,7 +2219,10 @@ SYMPHONYLIB_EXPORT int sym_mc_solve(sym_environment *env)
        case 0:
        case 1: 
 	  sym_set_int_param(env, "do_reduced_cost_fixing", TRUE);      
-	  sym_set_int_param(env, "keep_warm_start", FALSE);
+	  /* Keep the tree: the warm solves below need it, and
+	     sym_warm_solve() solves from scratch without it. (This used to
+	     set keep_warm_start to FALSE, which kept the tree anyway: the
+	     value was not read as a number.) */
        case 2:
 	  ws1=ws2=ws;
 	  break;
@@ -7501,14 +7504,23 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
       return(0);
    }
    else if(strcmp(key, "keep_warm_start") == 0){
-      if (value[0]){
+      /* Read the value as a number: testing value[0], the first character,
+	 made "keep_warm_start 0" turn warm starting on. A value that is not
+	 a number turns it on, as before. */
+      int keep_warm_start;
+      if (sscanf(value, "%i", &keep_warm_start) != 1){
+	 keep_warm_start = (value[0] != 0);
+      }
+      /* Sensitivity analysis needs the tree too, so keep it while that is
+	 on. */
+      if (keep_warm_start || tm_par->sensitivity_analysis){
 	 tm_par->keep_description_of_pruned = 
 	   lp_par->keep_description_of_pruned = KEEP_IN_MEMORY;
          //lp_par->should_reuse_lp = FALSE; //by asm4
-         return(0);
-   } else
+      }else{
 	 tm_par->keep_description_of_pruned = 
 	   lp_par->keep_description_of_pruned = DISCARD;
+      }
       return(0);
    }
    else if (strcmp(key, "warm_start") == 0 ||
@@ -7614,11 +7626,12 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
 	    strcmp(key, "TM_sensitivity_analysis") == 0 ){
 #ifdef SENSITIVITY_ANALYSIS
       READ_INT_PAR(tm_par->sensitivity_analysis);
+      /* Turning sensitivity analysis off leaves the tree setting alone. It
+	 used to discard the tree, so that with keep_warm_start on,
+	 sym_warm_solve() solved from scratch. */
       if(tm_par->sensitivity_analysis){
 	 tm_par->keep_description_of_pruned = 
 	    lp_par->keep_description_of_pruned = KEEP_IN_MEMORY;
-      }else{
-	 tm_par->keep_description_of_pruned = DISCARD;
       }
       lp_par->sensitivity_analysis = tm_par->sensitivity_analysis;
 #else
