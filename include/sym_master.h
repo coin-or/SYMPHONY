@@ -43,6 +43,20 @@ typedef struct SYM_ENVIRONMENT{
    int              has_ub;
    double           ub;
    lp_sol           best_sol;
+   char             best_sol_from_user; /* TRUE if best_sol was set with
+                                           sym_set_col_solution() since the
+                                           last solve: its value bounds the
+                                           next solve (it is not in ub) */
+   char             best_sol_from_before; /* TRUE if the last solve found no
+                                             solution better than the one
+                                             stored before it: best_sol is in
+                                             the user's problem's space
+                                             already, PaPILO's postsolve must
+                                             not map it */
+   char             no_sol_below_ub;    /* TRUE if the last solve started from
+                                           a primal bound and found no solution
+                                           better than it (termcode
+                                           TM_NO_SOLUTION) */
    int              has_mc_ub;
    double           mc_ub;
    double           obj[2];
