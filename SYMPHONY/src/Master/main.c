@@ -383,10 +383,12 @@ int main(int argc, char **argv)
 		   if (env->no_sol_below_ub){
 		      printf("No solution improving on the primal bound was "
 			     "found!\n");
+		      /* a solution stored before the solve is still returned */
+		      display = env->best_sol.has_sol;
 		   }else{
 		      printf("Problem was found infeasible!\n");
+		      display = FALSE;
 		   }
-		   display = FALSE;
 		   break;
 		 case TM_UNBOUNDED:
 		   printf("Problem was found to be unbounded!\n");
