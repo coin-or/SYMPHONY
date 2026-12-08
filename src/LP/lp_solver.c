@@ -4042,6 +4042,14 @@ int read_mps(MIPdesc *mip, char *infile, char *probname, int versbotiy)
       mip->colname[j][MAX_NAME_SIZE-1] = 0;
    }
 
+   /* CoinMpsIO reads the objective of a file with OBJSENSE MAX as it is, so
+      it is negated below like that of a problem maximized by the user; the
+      objective constant (minus the RHS of the objective row) is kept in the
+      original sense */
+   if (mps.isMaximization()){
+      mip->obj_sense = SYM_MAXIMIZE;
+   }
+
    if (mip->obj_sense == SYM_MAXIMIZE){
       for (j = 0; j < mip->n; j++){
 	 mip->obj[j] *= -1.0;
@@ -4121,13 +4129,20 @@ int read_lp(MIPdesc *mip, char *infile, char *probname, int verbosity)
       mip->colname[j][MAX_NAME_SIZE-1] = 0;
    }
 
-   if (mip->obj_sense == SYM_MAXIMIZE){
-      for (j = 0; j < mip->n; j++){
-	 mip->obj[j] *= -1.0;
+   if (lp.wasMaximization()){
+      /* CoinLpIO has negated the objective and its constant to minimize; the
+	 objective is stored that way for a maximization problem, but the
+	 constant is kept in the original sense */
+      mip->obj_sense = SYM_MAXIMIZE;
+      mip->obj_offset = lp.objectiveOffset();
+   }else{
+      if (mip->obj_sense == SYM_MAXIMIZE){
+	 for (j = 0; j < mip->n; j++){
+	    mip->obj[j] *= -1.0;
+	 }
       }
+      mip->obj_offset = -lp.objectiveOffset();
    }
-
-   mip->obj_offset = -lp.objectiveOffset();
 
    return 0;
 }
