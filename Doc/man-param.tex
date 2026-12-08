@@ -538,6 +538,8 @@ necessary information obtained from the branching tree of the original
 problem to be able to warm start after a parameter or problem data 
 modification. Thus, if it is intended to warm start later, the user 
 should set this parameter before solving the original problem.
+Sensitivity analysis also keeps the tree, so turning this parameter off
+has no effect while \ptt{sensitivity\_analysis} is on.
 
 \item[\ptt{warm\_start\_node\_limit} -- integer ({\tt SYM\_INFINITY}).]
 \mysindex{p}{\TP!warm\_start\_node\_limit}
@@ -679,8 +681,11 @@ If the user wants to do the rudimentary sensitivity analysis, which will
 give a lower bound for the problem modified by the right hand side, then, 
 this parameter has to be set before solving the original problem. If it 
 is set, SYMPHONY will keep the necessary information from the solution 
-processes of the original problem to be able to do the sensitivity analysis 
-later.  
+processes of the original problem to be able to do the sensitivity analysis
+later. This includes the tree that \ptt{keep\_warm\_start} keeps.
+Turning this parameter off does not discard the tree; set
+\ptt{keep\_warm\_start} to {\tt FALSE} afterwards to do that.
+Warm starting does not need sensitivity analysis.
 
 \end{description}
 
