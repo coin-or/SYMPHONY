@@ -914,11 +914,40 @@ int sym_solve(sym_environment *env)
 
    lp_sol *best_sol = &(env->best_sol);
 
-   if(best_sol->has_sol && env->mip->is_modified){
-      FREE(best_sol->xind);
-      FREE(best_sol->xval);
-      best_sol->has_sol = FALSE;
+   /* A stored solution was set with sym_set_col_solution() or kept from the
+      last solve, and the problem may have been loaded again or changed since.
+      Without a warm start, keep it only if it still fits the problem and is
+      feasible for it (with a warm start, drop it as before if the problem was
+      loaded or changed in size). A solution set by the user bounds the
+      search; one kept from the last solve is only returned if the search
+      finds nothing better. */
+   char sol_checked = FALSE; /* best_sol->objval is for the current data */
+   if (best_sol->has_sol){
+      char keep;
+      if (env->warm_start && env->par.tm_par.warm_start){
+	 keep = !env->mip->is_modified;
+      }else{
+	 keep = best_sol->xlength == 0 || best_sol->xind;
+	 for (i = 0; keep && i < best_sol->xlength; i++){
+	    if (best_sol->xind[i] < 0 || best_sol->xind[i] >= env->mip->n){
+	       keep = FALSE;
+	       break;
+	    }
+	 }
+	 /* this also recomputes best_sol->objval for the current objective */
+	 keep = keep && check_solution(env, best_sol, NULL);
+	 sol_checked = keep;
+      }
+      if (!keep){
+	 FREE(best_sol->xind);
+	 FREE(best_sol->xval);
+	 best_sol->xlength = 0;
+	 best_sol->has_sol = FALSE;
+	 env->best_sol_from_user = FALSE;
+      }
    }
+   env->no_sol_below_ub = FALSE;
+   env->best_sol_from_before = FALSE;
 
    /* Mark the MIPDesc as not modified anymore */
    env->mip->is_modified = FALSE;
@@ -936,6 +965,29 @@ int sym_solve(sym_environment *env)
       solve, so add only the change since the last one. */
    env->mip->obj_offset += env->obj_offset - env->obj_offset_added;
    env->obj_offset_added = env->obj_offset;
+
+   /* A solution the user set that is still feasible (see above) bounds the
+      search. Like a bound from sym_set_primal_bound(), env->ub is the value
+      with the problem's constant, in the internal (minimization) sense.
+      If the bound is below the value of the stored solution, the search can
+      only prove that nothing beats the bound: the solution is then returned
+      if the search finds nothing better, but not as optimal (see the
+      termcode below). */
+   env->best_sol_above_ub = FALSE;
+   if (best_sol->has_sol && (sol_checked || env->best_sol_from_user)){
+      double sol_ub = best_sol->objval +
+	 (env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*env->mip->obj_offset;
+      if (env->best_sol_from_user && (!env->has_ub || sol_ub < env->ub)){
+	 env->has_ub = TRUE;
+	 env->ub = sol_ub;
+      }
+      env->best_sol_above_ub = env->has_ub &&
+	 sol_ub > env->ub + 1e-9*MAX(1.0, fabs(env->ub));
+   }
+   /* The bound is in env->ub now. (The solve may also return early, when
+      preprocessing solves the problem, and preprocessing may replace the
+      solution.) */
+   env->best_sol_from_user = FALSE;
 
    /* we send environment in just because we may need to 
       update rootdesc and so...*/
@@ -1522,11 +1574,19 @@ int sym_solve(sym_environment *env)
 	    env->tm->lpp[thread_num]->best_sol;
       }else {
 	 if(env->best_sol.has_sol){
-	    if(env->orig_mip){
-	       prep_merge_solution(env->orig_mip, env->mip,
-				   &(env->best_sol.xlength), 
-				   &(env->best_sol.xind),
-				   &(env->best_sol.xval));
+	    /* The search found nothing better than the solution stored before
+	       it (checked at the start against the user's problem): that one
+	       is in the space of the user's problem already, so it is not
+	       merged from the preprocessed problem. Its objval is relative to
+	       the user's problem's constant, but sym_get_obj_val() adds the
+	       preprocessed problem's (which includes the objective of the
+	       variables preprocessing fixed), so shift it. */
+	    env->best_sol_from_before = TRUE;
+	    MIPdesc *user_mip = env->orig_mip ? env->orig_mip : env->mip;
+	    if (env->prep_mip && env->prep_mip != user_mip){
+	       env->best_sol.objval +=
+		  (user_mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+		  (user_mip->obj_offset - env->prep_mip->obj_offset);
 	    }
 	    FREE(env->tm->lpp[thread_num]->best_sol.xind);
 	    FREE(env->tm->lpp[thread_num]->best_sol.xval);
@@ -1614,12 +1674,23 @@ int sym_solve(sym_environment *env)
       because it doesn't know whether a solution was found. This should be
       changed. */
    if (termcode == TM_FINISHED){
-      if (tm->par.find_first_feasible && best_sol->has_sol){
+      if (best_sol->has_sol && env->best_sol_from_before &&
+	  env->best_sol_above_ub){
+	 /* The search found nothing better than its primal bound, which is
+	    below the value of the solution stored before it: return that
+	    solution, but it is not known to be optimal */
+	 termcode = TM_NO_SOLUTION;
+	 env->no_sol_below_ub = TRUE;
+      }else if (tm->par.find_first_feasible && best_sol->has_sol){
 	 termcode = TM_FOUND_FIRST_FEASIBLE;
       }else if (best_sol->has_sol){
 	 termcode = TM_OPTIMAL_SOLUTION_FOUND;
       }else{
 	 termcode = TM_NO_SOLUTION;
+	 /* With a primal bound and no solution, the search only proved that
+	    no solution is better than the bound: the problem is infeasible
+	    with the objective cut that the bound gives */
+	 env->no_sol_below_ub = tm->has_ub;
       }
    }
 #if 0
@@ -1643,6 +1714,8 @@ int sym_solve(sym_environment *env)
 	 printf(  "* Optimal Solution Found                           *\n");
       }else if (termcode == TM_UNBOUNDED){
 	 printf(  "* Relaxation Unbounded                             *\n");
+      }else if (termcode == TM_NO_SOLUTION && env->no_sol_below_ub){
+	 printf(  "* No Solution Improving on the Primal Bound Found  *\n");
       }else if (termcode == TM_NO_SOLUTION){
 	 printf(  "* Problem Infeasible                               *\n");
       }else if (termcode == TM_TIME_LIMIT_EXCEEDED){
@@ -1744,6 +1817,7 @@ int sym_solve(sym_environment *env)
    env->has_ub = FALSE;
    env->ub = 0.0;
    env->lb = -MAXDOUBLE;
+   env->best_sol_from_user = FALSE;
 
    if (env->par.do_draw_graph){
       s_bufid = init_send(DataInPlace);
@@ -3724,8 +3798,23 @@ int sym_get_primal_bound(sym_environment *env, double *ub)
       return(FUNCTION_TERMINATED_ABNORMALLY);
    } 
 
-   if (env->has_ub){
-      *ub = env->mip->obj_sense == SYM_MINIMIZE ? env->ub : -env->ub ;
+   /* the bound the next solve starts from: env->ub and the value of a
+      solution set with sym_set_col_solution() (see sym_solve()) */
+   char has_ub = env->has_ub;
+   double bound = env->ub;
+   if (env->best_sol_from_user && env->best_sol.has_sol){
+      /* the constant the next solve will have (it adds the obj_offset
+	 parameter then) */
+      double sol_ub = env->best_sol.objval +
+	 (env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+	 (env->mip->obj_offset + env->obj_offset - env->obj_offset_added);
+      if (!has_ub || sol_ub < bound){
+	 has_ub = TRUE;
+	 bound = sol_ub;
+      }
+   }
+   if (has_ub){
+      *ub = env->mip->obj_sense == SYM_MINIMIZE ? bound : -bound ;
    }else{
       *ub = env->mip->obj_sense == SYM_MINIMIZE ? SYM_INFINITY : -SYM_INFINITY;
    }
@@ -4226,21 +4315,20 @@ int sym_set_col_solution(sym_environment *env, double * colsol)
 	 env->ub_estimate = sol->objval; //no need for this, I guess.
       }
 
-      if (env->has_ub){
-	 if (env->ub > sol->objval)
-	    env->ub = sol->objval;
-      }
-      else{
-	 env->has_ub = TRUE;
-	 env->ub = sol->objval;
-      }
-      sol->has_sol = TRUE; 
+      /* The value of the solution bounds the next solve, but it is not put
+	 into env->ub here: the solve checks the solution again first (the
+	 problem may be loaded again or changed before it) and takes the bound
+	 from it only if it is still feasible. A bound left in env->ub after
+	 the solution is dropped would make the solve report no solution. */
+      sol->has_sol = TRUE;
+      env->best_sol_from_user = TRUE;
    }else{
       sol->has_sol = FALSE;
       sol->xlength = 0;
       FREE(sol->xind);
       FREE(sol->xval);
-   }  
+      env->best_sol_from_user = FALSE;
+   }
 
    //env->mip->is_modified = FALSE; 
    
