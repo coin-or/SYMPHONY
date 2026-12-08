@@ -1230,7 +1230,36 @@ int prep_delete_duplicate_rows_cols(PREPdesc *P, char check_rows,
 		  rhs_obj = rhs[obj_ind] - rows[obj_ind].fixed_lhs_offset;
 		  rhs_row = rhs[row_ind] - rows[row_ind].fixed_lhs_offset;
 		  delete_row = TRUE;
-		  if (sense[obj_ind] == 'E'){
+		  if (sense[obj_ind] == 'R' || sense[row_ind] == 'R'){
+		     /* A ranged row, rhs - rngval <= ax <= rhs, has a lower
+			side as well, which the comparisons of the right-hand
+			sides below do not see. One of the two rows is
+			redundant only if its interval contains the other's;
+			if neither does, keep both. */
+		     double lo_obj = sense[obj_ind] == 'R' ?
+			rhs_obj - mip->rngval[obj_ind] :
+			(sense[obj_ind] == 'E' ? rhs_obj : -INF);
+		     double lo_row = sense[row_ind] == 'R' ?
+			rhs_row - mip->rngval[row_ind] :
+			(sense[row_ind] == 'E' ? rhs_row : -INF);
+		     if (MAX(lo_obj, lo_row) > MIN(rhs_obj, rhs_row) + etol){
+			stats->row_infeas_ind = row_ind;
+			free_rc_dup_desc(prep_rc);
+			return PREP_INFEAS;
+		     }
+		     if (lo_obj >= lo_row - etol && rhs_obj <= rhs_row + etol){
+			delete_row_ind = row_ind;
+			r_ind++;
+		     } else if (lo_row >= lo_obj - etol &&
+				rhs_row <= rhs_obj + etol){
+			delete_row_ind = obj_ind;
+			l_ind++;
+			r_ind = l_ind + 1;
+		     } else {
+			delete_row = FALSE;
+			r_ind++;
+		     }
+		  } else if (sense[obj_ind] == 'E'){
 		     if (sense[row_ind] == 'E'){
 			if (!prep_is_equal(rhs_obj, rhs_row, etol)){
 			   stats->row_infeas_ind = row_ind;
