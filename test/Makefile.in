@@ -369,6 +369,10 @@ target_alias = @target_alias@
 top_build_prefix = @top_build_prefix@
 top_builddir = @top_builddir@
 top_srcdir = @top_srcdir@
+
+# The LP interface tests use SYMPHONY's internal data structures, whose
+# layout depends on these defines, so use the same ones as the library
+# (see src/Makefile.am)
 AM_CPPFLAGS = $(SYM_OPENMP_FLAGS) $(SYMUNITTEST_CFLAGS) \
 	$(SYMPHONYLIB_CFLAGS) $(am__append_1) -I`$(CYGPATH_W) \
 	$(top_srcdir)/include` -I`$(CYGPATH_W) \

@@ -273,6 +273,23 @@ removed. This is done only when \ptt{prep\_level} is greater than $2$ and
 analysis is used, since these refer to the original constraints. It is limited
 by \ptt{prep\_time\_limit}.
 
+\item[\ptt{prep\_papilo} -- boolean ({\tt 0}).]
+\mysindex{p}{\MP!prep\_papilo}
+If $1$, and SYMPHONY was built with PaPILO (from ThirdParty-Papilo), the
+problem is presolved with PaPILO's default presolvers before SYMPHONY's own
+preprocessing, which then works on the problem PaPILO reduced, as does the
+search. Afterwards, the solutions are mapped back to the original problem
+with PaPILO's postsolve, and an LP over the continuous variables with the
+integer variables fixed is solved to remove the small violations the
+postsolve can leave. PaPILO is not used when warm starting, keeping the
+description of pruned nodes, using sensitivity analysis or solving a
+multi-criteria problem, since these refer to the original problem.
+
+\item[\ptt{prep\_papilo\_time\_limit} -- integer({\tt 60}).]
+\mysindex{p}{\MP!prep\_papilo\_time\_limit}
+The maximum time in seconds PaPILO can take. If $0$ or less, there is no
+limit.
+
    %double            etol; 
    %double            single_row_rlx_ratio;
    %char              do_aggregate_row_rlx; 

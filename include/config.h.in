@@ -137,6 +137,9 @@
 /* Define to 1 if OsiXpr is available. */
 #undef SYMPHONY_HAS_OSIXPR
 
+/* Define to 1 if Papilo is available. */
+#undef SYMPHONY_HAS_PAPILO
+
 /* Define to 1 if the PVM package is available */
 #undef SYMPHONY_HAS_PVM
 

@@ -69,6 +69,10 @@ SYM_MASTER_SRC	= Master/master.cpp Master/master_wrapper.c Master/master_io.c \
 		Master/master_func.c Master/master_prep.c \
 		Master/master_prep_base.c Master/master_prep_sr.c 
 
+if COIN_HAS_PAPILO
+SYM_MASTER_SRC += Master/master_papilo.cpp
+endif
+
 MASTER_SRC =$(SYM_MASTER_SRC)
 
 MASTER_MAIN_SRC     = Master/main.cpp
@@ -293,6 +297,10 @@ endif
 
 if SIGHANDLER
 COMMON_FLAGS += -DSIGHANDLER
+endif
+
+if COIN_HAS_PAPILO
+COMMON_FLAGS += -DSYM_USE_PAPILO
 endif
 
 AM_CPPFLAGS = $(COMMON_FLAGS) $(SYMDEFS)
