@@ -40,7 +40,7 @@ Description:
 Dependencies:
   - Description: ThirdParty wrapper for building Glpk
     URL: https://github.com/coin-or-tools/ThirdParty-Glpk
-    Version: 1.10
+    Version: master
     Required: Optional
   - Description: Sample data files
     URL: https://github.com/coin-or-tools/Data-Sample
