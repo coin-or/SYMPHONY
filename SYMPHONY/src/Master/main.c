@@ -380,7 +380,12 @@ int main(int argc, char **argv)
 		int display = TRUE;
 		switch(env->termcode){
 		 case TM_NO_SOLUTION:
-		   printf("Problem was found infeasible!\n");
+		   if (env->no_sol_below_ub){
+		      printf("No solution improving on the primal bound was "
+			     "found!\n");
+		   }else{
+		      printf("Problem was found infeasible!\n");
+		   }
 		   display = FALSE;
 		   break;
 		 case TM_UNBOUNDED:
