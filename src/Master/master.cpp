@@ -673,6 +673,8 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    prep_par->keep_track = 0;
    prep_par->time_limit = 500;
    prep_par->clique_strengthening = TRUE;
+   prep_par->papilo = FALSE;
+   prep_par->papilo_time_limit = 60;
 
    return(termcode);
 }
@@ -857,7 +859,26 @@ SYMPHONYLIB_EXPORT int sym_find_initial_bounds(sym_environment *env)
 /*===========================================================================*/
 /*===========================================================================*/
 
+static int sym_solve_problem(sym_environment *env);
+
 SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
+{
+   int termcode = sym_solve_problem(env);
+
+#ifdef SYM_USE_PAPILO
+   /* map the solutions back to the user's problem, if PaPILO reduced it */
+   if (env->papilo){
+      sym_papilo_postsolve(env);
+   }
+#endif
+
+   return(termcode);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
+static int sym_solve_problem(sym_environment *env)
 {
 
    int s_bufid, r_bufid, bytes, msgtag = 0, sender, termcode = 0, temp, i;
@@ -6324,6 +6345,14 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
       *value = env->par.prep_par.clique_strengthening;
       return(0);
    }
+   else if (strcmp(key, "prep_papilo") == 0){
+      *value = env->par.prep_par.papilo;
+      return(0);
+   }
+   else if (strcmp(key, "prep_papilo_time_limit") == 0){
+      *value = env->par.prep_par.papilo_time_limit;
+      return(0);
+   }
 
    return (FUNCTION_TERMINATED_ABNORMALLY);
 }
@@ -8855,6 +8884,14 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    }
    else if (strcmp(key, "prep_clique_strengthening") == 0){
       READ_INT_PAR(prep_par->clique_strengthening);
+      return(0);
+   }
+   else if (strcmp(key, "prep_papilo") == 0){
+      READ_INT_PAR(prep_par->papilo);
+      return(0);
+   }
+   else if (strcmp(key, "prep_papilo_time_limit") == 0){
+      READ_INT_PAR(prep_par->papilo_time_limit);
       return(0);
    }
 

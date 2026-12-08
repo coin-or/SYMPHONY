@@ -423,13 +423,17 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     CoinRelFltEq eq;
     // with a constant 5, given through OsiObjOffset (minus the constant), the
     // objective value has to include it once, also when solving again and when
-    // preprocessing solves the problem (minimizing it with prep_level 5)
+    // preprocessing solves the problem (minimizing it with prep_level 5), and
+    // also with PaPILO presolving first (prep_papilo 1; it does nothing if
+    // SYMPHONY is built without PaPILO)
+    for (int papilo = 0; papilo <= 1; papilo++) {
     for (int constant = 0; constant <= 5; constant += 5) {
       for (int prep = 0; prep <= 5; prep += 5) {
         for (int sense = 1; sense >= -1; sense -= 2) {
           OsiSymSolverInterface m;
           m.setSymParam(OsiSymVerbosity, -2);
           m.setSymParam("prep_level", prep);
+          m.setSymParam("prep_papilo", papilo);
           m.loadProblem(4, 3, start, index, value, collb, colub, obj, rowsen, rowrhs, rowrng);
           for (int j = 0; j < 4; j++)
             m.setInteger(j);
@@ -439,9 +443,17 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
             m.branchAndBound();
             OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal(), {}, "symphony", "objective sense and preprocessing: optimal");
             OSIUNITTEST_ASSERT_ERROR(eq(m.getObjValue(), (sense == 1 ? 2.0 : 6.0) + constant), {}, "symphony", "objective sense and preprocessing: objective value");
+            // the solution is one of the problem and has that value
+            const double *x = m.getColSolution();
+            double val = constant;
+            for (int j = 0; j < 4; j++)
+              val += obj[j] * x[j];
+            OSIUNITTEST_ASSERT_ERROR(eq(val, m.getObjValue()), {}, "symphony", "objective sense and preprocessing: solution value");
+            OSIUNITTEST_ASSERT_ERROR(x[0] >= 1 - 1e-9 && x[0] + x[3] <= 3 + 1e-9 && 3 * x[1] + 5 * x[2] + 7 * x[3] <= 11 + 1e-9, {}, "symphony", "objective sense and preprocessing: solution feasible");
           }
         }
       }
+    }
     }
   }
 

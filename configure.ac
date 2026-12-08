@@ -93,6 +93,9 @@ AC_COIN_CHK_PKG(OsiGrb,[SymphonyLib],[osi-gurobi])
 
 AC_COIN_CHK_PKG(Glpk,[SymphonyLib],[coinglpk])
 
+# PaPILO as a presolver (parameter prep_papilo), from ThirdParty-Papilo
+AC_COIN_CHK_PKG(Papilo,[SymphonyLib],[coinpapilo])
+
 # Data Packages
 
 AC_COIN_CHK_PKG(OsiTests,[SymUnitTest],[osi-unittests])

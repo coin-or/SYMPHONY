@@ -77,6 +77,10 @@ typedef struct SYM_ENVIRONMENT{
    
    double          mc_time;
 
+   void            *papilo; /* while a solve uses PaPILO: the user's problem
+			       and PaPILO's postsolve data (see
+			       master_papilo.cpp) */
+
 #ifdef SYM_COMPILE_IN_TM
    tm_prob         *tm;
 #ifdef SYM_COMPILE_IN_CP
@@ -154,6 +158,14 @@ int write_tree PROTO((bc_node *root, FILE *f));
 warm_start_desc *create_copy_warm_start PROTO((warm_start_desc * ws));
 MIPdesc *create_copy_mip_desc PROTO((MIPdesc *mip));
 sym_environment *create_copy_environment PROTO((sym_environment *env));
+
+/*===========================================================================*\
+ * PaPILO as a presolver (master_papilo.cpp, built if SYM_USE_PAPILO)
+\*===========================================================================*/
+
+int sym_papilo_presolve PROTO((sym_environment *env));
+int sym_papilo_postsolve PROTO((sym_environment *env));
+void sym_papilo_free PROTO((sym_environment *env));
 
 double tree_row_sign PROTO((MIPdesc *mip, int row));
 //Anahita

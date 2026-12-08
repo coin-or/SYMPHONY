@@ -46,6 +46,9 @@ typedef struct PREP_PARAMS{
    int               write_lp; 
    int               time_limit;
    int               clique_strengthening;
+   int               papilo;            /* presolve with PaPILO first (if
+					   SYMPHONY is built with PaPILO) */
+   int               papilo_time_limit; /* seconds; 0 or less: no limit */
 }prep_params;
 
 #endif

@@ -38,9 +38,6 @@ int sym_presolve(sym_environment *env)
 {
    int termcode = 0;
 
-   PREPdesc * P = (PREPdesc *)calloc(1, sizeof(PREPdesc));
-   int p_level = env->par.prep_par.level;
-
    /*
     * free any existing preprocessed mip in the environment.
     * fixme: an environment should have any number of mips and prep_mips.
@@ -49,6 +46,23 @@ int sym_presolve(sym_environment *env)
       free_mip_desc(env->prep_mip);
       FREE(env->prep_mip);
    }
+
+#ifdef SYM_USE_PAPILO
+   /*
+    * PaPILO first. If it reduces the problem, the reduced problem is the
+    * working problem env->mip from here on, and the solve maps its solutions
+    * back with sym_papilo_postsolve().
+    */
+   termcode = sym_papilo_presolve(env);
+   if (termcode == PREP_INFEAS || termcode == PREP_UNBOUNDED ||
+       termcode == PREP_SOLVED){
+      return termcode;
+   }
+   termcode = 0;
+#endif
+
+   PREPdesc * P = (PREPdesc *)calloc(1, sizeof(PREPdesc));
+   int p_level = env->par.prep_par.level;
 
    if (env->par.multi_criteria){
       p_level = env->par.prep_par.level = 0;
@@ -89,6 +103,9 @@ int sym_presolve(sym_environment *env)
 
    if(termcode == PREP_SOLVED){
       env->best_sol.has_sol = TRUE; 
+      /* every column of the preprocessed problem is fixed: its objective
+	 constant is the value */
+      env->best_sol.objval = 0.0;
       env->best_sol.xlength = P->xlength;
       FREE(env->best_sol.xind);
       FREE(env->best_sol.xval);

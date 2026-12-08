@@ -1975,6 +1975,7 @@ sym_environment *create_copy_environment (sym_environment *env)
    }
    env_copy = (sym_environment*) calloc(1, sizeof(sym_environment));
    memcpy(env_copy, env, sizeof(sym_environment));
+   env_copy->papilo = NULL; /* only a solve of env itself uses it */
    
    //   initialize_u(env_copy);
 
@@ -3065,6 +3066,11 @@ void free_master(sym_environment *env)
    int i;
    MIPdesc *tmp;
    
+#ifdef SYM_USE_PAPILO
+   /* a solve that stopped before mapping back to the user's problem */
+   sym_papilo_free(env);
+#endif
+
    FREE(env->best_sol.xind);
    FREE(env->best_sol.xval);
    
