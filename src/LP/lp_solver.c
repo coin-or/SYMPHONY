@@ -2377,6 +2377,17 @@ void open_lp_solver(LPdata *lp_data)
    lp_data->si->getModelPtr()->setPerturbation(50);
    //set cleanup param if unscaled primal is infeasible
    lp_data->si->setCleanupScaling(1);
+   /* lpetol (below) is also SYMPHONY's integrality tolerance. Clp's default
+    * primal tolerance was 1e-7 up to Clp 1.17 and is 1e-6 on Clp master
+    * (c71b554b). With 1e-6, an integer variable of value 485 - 9e-7 counts as
+    * integral; rounded, it can violate a row by 1e-5 or more when the
+    * coefficients are large, and the solution then cuts off the optimum.
+    * Keep the tolerance at 1e-7. */
+   double primal_tol;
+   lp_data->si->getDblParam(OsiPrimalTolerance, primal_tol);
+   if (primal_tol > 1e-7){
+      lp_data->si->setDblParam(OsiPrimalTolerance, 1e-7);
+   }
 #endif
 #ifdef __OSI_GLPK__
    lp_data->lpetol = 1e-07; /* glpk doesn't return the value of this param */ 
