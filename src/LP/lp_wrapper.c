@@ -811,6 +811,24 @@ int create_subproblem_u(lp_prob *p)
 }
 
 /*===========================================================================*/
+/* The cost of the solution that collect_nonzeros() stores from x: the values
+ * it drops (within lpetol of zero) are left out. */
+
+static double stored_solution_cost(LPdata *lp_data, double *x)
+{
+   double lpetol = lp_data->lpetol, objval = 0.0, cj;
+   int j;
+
+   for (j = 0; j < lp_data->n; j++){
+      if (x[j] > lpetol || x[j] < -lpetol){
+	 get_objcoef(lp_data, j, &cj);
+	 objval += cj*x[j];
+      }
+   }
+   return(objval);
+}
+
+/*===========================================================================*/
 /* is_last_iter == TRUE ==> it is the last iteration before branching. However
  * if a solutiion is found by the following heuristics, then this may no
  * longer be a last call. */
@@ -1221,6 +1239,20 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
          cnt = collect_nonzeros(p, heur_solution, indices, values);        
       } else {
          cnt = collect_nonzeros(p, lp_data->x, indices, values);        
+      }
+      if ((user_res == TEST_INTEGRALITY || user_res == TEST_ZERO_ONE) &&
+	  !p->par.multi_criteria){
+	 /* Use the cost of the solution that is stored. The LP solver
+	  * reports the objective of its own solution, in which a variable can
+	  * be outside its bounds by up to the primal tolerance, and
+	  * collect_nonzeros() drops values within lpetol of zero. With a large
+	  * cost the two values differ: on MIPLIB 3 fiber, a variable fixed to
+	  * 0 at -7e-8 with cost 216929 made the incumbent value 0.015 lower
+	  * than the cost of the solution, and of every other solution. */
+	 true_objval = stored_solution_cost(lp_data,
+					    (feasible == IP_HEUR_FEASIBLE ||
+					     force_heur_sol) ? heur_solution :
+					    lp_data->x);
       }
       gran_round = p->par.granularity;
       gran_round = floor(gran_round + 0.5);
