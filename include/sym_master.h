@@ -56,7 +56,14 @@ typedef struct SYM_ENVIRONMENT{
    char             no_sol_below_ub;    /* TRUE if the last solve started from
                                            a primal bound and found no solution
                                            better than it (termcode
-                                           TM_NO_SOLUTION) */
+                                           TM_NO_SOLUTION); best_sol is then
+                                           the solution stored before the
+                                           solve, if its value is above the
+                                           bound */
+   char             best_sol_above_ub;  /* TRUE if the value of the solution
+                                           stored before the current solve is
+                                           above the primal bound it starts
+                                           from */
    int              has_mc_ub;
    double           mc_ub;
    double           obj[2];

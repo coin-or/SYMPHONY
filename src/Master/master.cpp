@@ -963,6 +963,7 @@ static int sym_solve_problem(sym_environment *env)
       loaded or changed in size). A solution set by the user bounds the
       search; one kept from the last solve is only returned if the search
       finds nothing better. */
+   char sol_checked = FALSE; /* best_sol->objval is for the current data */
    if (best_sol->has_sol){
       char keep;
       if (env->warm_start && env->par.tm_par.warm_start){
@@ -977,6 +978,7 @@ static int sym_solve_problem(sym_environment *env)
 	 }
 	 /* this also recomputes best_sol->objval for the current objective */
 	 keep = keep && check_solution(env, best_sol, NULL);
+	 sol_checked = keep;
       }
       if (!keep){
 	 FREE(best_sol->xind);
@@ -1008,14 +1010,21 @@ static int sym_solve_problem(sym_environment *env)
 
    /* A solution the user set that is still feasible (see above) bounds the
       search. Like a bound from sym_set_primal_bound(), env->ub is the value
-      with the problem's constant, in the internal (minimization) sense. */
-   if (best_sol->has_sol && env->best_sol_from_user){
+      with the problem's constant, in the internal (minimization) sense.
+      If the bound is below the value of the stored solution, the search can
+      only prove that nothing beats the bound: the solution is then returned
+      if the search finds nothing better, but not as optimal (see the
+      termcode below). */
+   env->best_sol_above_ub = FALSE;
+   if (best_sol->has_sol && (sol_checked || env->best_sol_from_user)){
       double sol_ub = best_sol->objval +
 	 (env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*env->mip->obj_offset;
-      if (!env->has_ub || sol_ub < env->ub){
+      if (env->best_sol_from_user && (!env->has_ub || sol_ub < env->ub)){
 	 env->has_ub = TRUE;
 	 env->ub = sol_ub;
       }
+      env->best_sol_above_ub = env->has_ub &&
+	 sol_ub > env->ub + 1e-9*MAX(1.0, fabs(env->ub));
    }
 
    /* we send environment in just because we may need to 
@@ -1705,7 +1714,14 @@ static int sym_solve_problem(sym_environment *env)
       because it doesn't know whether a solution was found. This should be
       changed. */
    if (termcode == TM_FINISHED){
-      if (tm->par.find_first_feasible && best_sol->has_sol){
+      if (best_sol->has_sol && env->best_sol_from_before &&
+	  env->best_sol_above_ub){
+	 /* The search found nothing better than its primal bound, which is
+	    below the value of the solution stored before it: return that
+	    solution, but it is not known to be optimal */
+	 termcode = TM_NO_SOLUTION;
+	 env->no_sol_below_ub = TRUE;
+      }else if (tm->par.find_first_feasible && best_sol->has_sol){
 	 termcode = TM_FOUND_FIRST_FEASIBLE;
       }else if (best_sol->has_sol){
 	 termcode = TM_OPTIMAL_SOLUTION_FOUND;
@@ -8993,6 +9009,7 @@ SYMPHONYLIB_EXPORT int sym_free_env(sym_environment *env)
       env->has_ub = FALSE;
       env->best_sol_from_user = FALSE;
       env->no_sol_below_ub = FALSE;
+      env->best_sol_above_ub = FALSE;
       env->termcode = TM_NO_SOLUTION;
       strcpy(env->par.infile, "");
       strcpy(env->par.datafile, "");
