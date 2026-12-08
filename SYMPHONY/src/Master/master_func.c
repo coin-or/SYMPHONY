@@ -4295,6 +4295,103 @@ int check_feasibility_new_rhs(bc_node * node, MIPdesc * mip,
 /*===========================================================================*/
 /*===========================================================================*/
 
+/* Check sol (or colsol, if given) against the bounds, integrality and
+   constraints of env->mip, and set sol->objval to its value (as on
+   stable/5.7) */
+
+char check_solution(sym_environment *env, lp_sol *sol, double *colsol)
+{
+   int i, j, nz = 0, *matBeg, *matInd;
+   double value, *rowAct = NULL, *matVal; 
+   char feasible;
+   double lpetol =  9.9999999999999995e-07;
+   double *tmp_sol;
+   double *obj = env->mip->obj;
+   
+   if (colsol){
+      tmp_sol = colsol;
+   }else{
+      tmp_sol = (double *) calloc(env->mip->n, DSIZE);
+      /* the caller checks that the indices are below n */
+      for (i = 0; i < sol->xlength; i++){
+	 tmp_sol[sol->xind[i]] = sol->xval[i];
+      }
+   }
+
+   sol->objval = 0;
+   /* step 1. check for bounds and integrality */   
+   for (i = env->mip->n - 1; i >= 0; i--){
+	  sol->objval += tmp_sol[i]*obj[i];
+      if (tmp_sol[i] < env->mip->lb[i] - lpetol || 
+	  tmp_sol[i] > env->mip->ub[i] + lpetol)
+	 break;
+      if (!env->mip->is_int[i])
+	 continue; /* Not an integer variable */
+      value = tmp_sol[i];
+      if (tmp_sol[i] > env->mip->lb[i] && tmp_sol[i] < env->mip->ub[i]
+	  && tmp_sol[i]-floor(tmp_sol[i]) > lpetol &&
+	  ceil(tmp_sol[i])-tmp_sol[i] > lpetol){
+	 break;  
+      }
+   }
+
+   feasible = i < 0 ? true : false;
+   
+   /* step 2. check for the constraint matrix */
+   
+   if (feasible){      
+      rowAct = (double*) calloc(env->mip->m, DSIZE);
+      matBeg = env->mip->matbeg;
+      matVal = env->mip->matval;
+      matInd = env->mip->matind;
+	 
+      for(i = 0; i < env->mip->n; i++){
+	 for(j = matBeg[i]; j<matBeg[i+1]; j++){
+	    rowAct[matInd[j]] += matVal[j] * tmp_sol[i];
+	 }
+      }	 
+ 
+      for(i = 0; i < env->mip->m; i++){
+	 switch(env->mip->sense[i]){
+	  case 'L': 
+	     if (rowAct[i] > env->mip->rhs[i] + lpetol)
+		feasible = FALSE;
+	     break;
+	  case 'G':
+	     if (rowAct[i] < env->mip->rhs[i] - lpetol)
+		feasible = FALSE;
+	     break;
+	  case 'E':
+	     if (!((rowAct[i] > env->mip->rhs[i] - lpetol) && 
+		   (rowAct[i] < env->mip->rhs[i] + lpetol)))
+		feasible = FALSE;
+	     break;
+	  case 'R':
+	     if (rowAct[i] > env->mip->rhs[i] + lpetol || 
+		 rowAct[i] < env->mip->rhs[i] - env->mip->rngval[i] - lpetol)
+		feasible = FALSE;
+	     break;
+	  case 'N':
+	  default:
+	     break;
+	 }
+	 
+	 if (!feasible) 
+	    break;
+      }
+      FREE(rowAct);
+   }
+
+   if (!colsol) {
+      FREE(tmp_sol);
+   }
+
+   return(feasible);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
 int trim_warm_tree(sym_environment *env, bc_node *n)
 {
    int i, not_pruned = 0;
@@ -4357,6 +4454,8 @@ void free_master(sym_environment *env)
    
    FREE(env->best_sol.xind);
    FREE(env->best_sol.xval);
+   env->best_sol.xlength = 0;
+   env->best_sol.has_sol = FALSE;
    
    if ((tmp = env->mip)){
       free_mip_desc(env->mip);

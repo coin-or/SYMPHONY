@@ -674,7 +674,11 @@ int display_solution_u(sym_environment *env, int thread_num)
 	 printf("\nThe problem is unbounded!\n\n");
 	 return(FUNCTION_TERMINATED_NORMALLY);
        case TM_NO_SOLUTION:
-	  printf("\nThe problem is infeasible!");
+	  if (env->no_sol_below_ub){
+	     printf("\nNo solution improving on the primal bound was found!");
+	  }else{
+	     printf("\nThe problem is infeasible!");
+	  }
 	  break;
        default:
 	  break;		    

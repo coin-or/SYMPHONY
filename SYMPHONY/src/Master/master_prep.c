@@ -76,6 +76,9 @@ int sym_presolve(sym_environment *env)
 
    if(termcode == PREP_SOLVED){
       env->best_sol.has_sol = TRUE; 
+      /* every column of the preprocessed problem is fixed: its objective
+	 constant is the value */
+      env->best_sol.objval = 0.0;
       env->best_sol.xlength = P->xlength;
       FREE(env->best_sol.xind);
       FREE(env->best_sol.xval);
