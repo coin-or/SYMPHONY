@@ -51,8 +51,7 @@ typedef struct SYM_ENVIRONMENT{
                                              solution better than the one
                                              stored before it: best_sol is in
                                              the user's problem's space
-                                             already, PaPILO's postsolve must
-                                             not map it */
+                                             already */
    char             no_sol_below_ub;    /* TRUE if the last solve started from
                                            a primal bound and found no solution
                                            better than it (termcode

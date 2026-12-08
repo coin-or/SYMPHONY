@@ -1505,8 +1505,17 @@ int sym_solve(sym_environment *env)
 	    /* The search found nothing better than the solution stored before
 	       it (checked at the start against the user's problem): that one
 	       is in the space of the user's problem already, so it is not
-	       merged from the preprocessed problem */
+	       merged from the preprocessed problem. Its objval is relative to
+	       the user's problem's constant, but sym_get_obj_val() adds the
+	       preprocessed problem's (which includes the objective of the
+	       variables preprocessing fixed), so shift it. */
 	    env->best_sol_from_before = TRUE;
+	    MIPdesc *user_mip = env->orig_mip ? env->orig_mip : env->mip;
+	    if (env->prep_mip && env->prep_mip != user_mip){
+	       env->best_sol.objval +=
+		  (user_mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+		  (user_mip->obj_offset - env->prep_mip->obj_offset);
+	    }
 	    FREE(env->tm->lpp[thread_num]->best_sol.xind);
 	    FREE(env->tm->lpp[thread_num]->best_sol.xval);
 	    env->tm->lpp[thread_num]->best_sol = env->best_sol;	    
