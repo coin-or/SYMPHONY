@@ -514,7 +514,9 @@ int sym_papilo_postsolve(sym_environment *env)
    MIPdesc *red = env->orig_mip ? env->orig_mip : env->mip;
    std::vector<double> x;
 
-   if (env->best_sol.has_sol){
+   /* a solution stored before the solve that the search did not improve on
+      is in the user's problem's space already */
+   if (env->best_sol.has_sol && !env->best_sol_from_before){
       if (postsolve_solution(pd, red->n, env->best_sol.xlength,
 			     env->best_sol.xind, env->best_sol.xval, x)){
 	 finish_best_solution(env, user, x);
