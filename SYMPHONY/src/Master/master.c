@@ -1228,9 +1228,12 @@ int sym_solve(sym_environment *env)
 #endif
 #endif
 
-   // Check stored solution to see if it is still feasible
+   // Check stored solution to see if it is still feasible. Only without
+   // reductions (as on stable/5.7): with prep_level > 2, env->mip may be
+   // the preprocessed problem, while the solution is in the space of the
+   // user's problem (the solve checked it against that at the start).
 
-   if (best_sol->has_sol){
+   if (best_sol->has_sol && env->par.prep_par.level <= 2){
       tmp_sol = (double *) calloc(env->mip->n, DSIZE);
       for (i = 0; i < best_sol->xlength; i++){
 	 if (best_sol->xind[i] >= env->mip->n){
