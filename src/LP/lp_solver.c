@@ -2406,6 +2406,61 @@ void close_lp_solver(LPdata *lp_data)
 /*===========================================================================*/
 
 /*===========================================================================*\
+ * A column bound as the solver should see it. SYMPHONY's infinity
+ * (SYM_INFINITY, 1e20) is a finite number to the solver: Clp keeps it as a
+ * bound, and the Cgl generators test against the solver's infinity, so an
+ * integer column with an upper bound of 1e20 gets complemented at 1e20 (MIR),
+ * which cuts off feasible solutions. Bounds at or beyond SYMPHONY's infinity
+ * (PaPILO's reduced problem and the preprocessor give 1e20; the MPS reader
+ * already gives the solver's infinity) go to the solver as its own.
+\*===========================================================================*/
+
+double osi_bound(OsiXSolverInterface *si, double bd)
+{
+   if (bd >= SYM_INFINITY){
+      return si->getInfinity();
+   }
+   if (bd <= -SYM_INFINITY){
+      return -si->getInfinity();
+   }
+   return bd;
+}
+
+/*===========================================================================*\
+ * Load the first n columns and m rows of mip into si, with the bounds as
+ * osi_bound() gives them.
+\*===========================================================================*/
+
+void osi_load_mip(OsiXSolverInterface *si, MIPdesc *mip, int n, int m)
+{
+   double *lb = mip->lb, *ub = mip->ub;
+   int j;
+
+   /* copy the bounds only if one of them is SYMPHONY's infinity */
+   for (j = 0; j < n; j++){
+      if (osi_bound(si, lb[j]) != lb[j] || osi_bound(si, ub[j]) != ub[j]){
+	 break;
+      }
+   }
+   if (j < n){
+      lb = (double *) malloc(n * DSIZE);
+      ub = (double *) malloc(n * DSIZE);
+      for (j = 0; j < n; j++){
+	 lb[j] = osi_bound(si, mip->lb[j]);
+	 ub[j] = osi_bound(si, mip->ub[j]);
+      }
+   }
+
+   si->loadProblem(n, m, mip->matbeg, mip->matind, mip->matval, lb, ub,
+		   mip->obj, mip->sense, mip->rhs, mip->rngval);
+
+   if (lb != mip->lb){
+      FREE(lb);
+      FREE(ub);
+   }
+}
+
+/*===========================================================================*\
  * This function loads the data of an lp into the lp solver. This involves
  * transforming the data into CPLEX format and calling the CPLEX function
  * 'loadlp'.
@@ -2416,14 +2471,7 @@ void load_lp_prob(LPdata *lp_data, int scaling, int fastmip)
 
    /* Turn off scaling for CLP */
    //lp_data->si->setHintParam(OsiDoScale,false,OsiHintDo);
-   MIPdesc *mip = lp_data->mip;
-
-   lp_data->si->loadProblem(lp_data->n, lp_data->m,
-			    mip->matbeg, mip->matind,
-			    mip->matval, mip->lb,
-			    mip->ub, mip->obj,
-			    mip->sense, mip->rhs,
-			    mip->rngval);
+   osi_load_mip(lp_data->si, lp_data->mip, lp_data->n, lp_data->m);
 }
 
 /*===========================================================================*/
@@ -2581,7 +2629,7 @@ void add_cols(LPdata *lp_data, int ccnt, int nzcnt, double *obj,
       CoinPackedVector col;
       for (j = cmatbeg[i]; j < cmatbeg[i+1]; j++)
 	 col.insert(cmatind[j], cmatval[j]);
-      si->addCol(col, lb[i], ub[i], obj[i]);
+      si->addCol(col, osi_bound(si, lb[i]), osi_bound(si, ub[i]), obj[i]);
    }
    
    lp_data->n += ccnt;
@@ -3639,10 +3687,10 @@ void change_bounds(LPdata *lp_data, int cnt, int *index, char *lu, double *bd)
    for (i = 0; i < cnt; i++){
       switch (lu[i]){
        case 'L':
-	 si->setColLower(index[i], bd[i]); 
+	 si->setColLower(index[i], osi_bound(si, bd[i]));
 	 break;
        case 'U':
-	 si->setColUpper(index[i], bd[i]); 
+	 si->setColUpper(index[i], osi_bound(si, bd[i]));
 	 break;
        default:
 	 /* default: can't happen */
@@ -3657,7 +3705,9 @@ void change_bounds(LPdata *lp_data, int cnt, int *index, char *lu, double *bd)
 
 void change_lbub(LPdata *lp_data, int j, double lb, double ub)
 {
-   lp_data->si->setColBounds(j,lb,ub);
+   OsiXSolverInterface *si = lp_data->si;
+
+   si->setColBounds(j, osi_bound(si, lb), osi_bound(si, ub));
    lp_data->lp_is_modified = LP_HAS_BEEN_MODIFIED;
 }
 
@@ -3665,7 +3715,7 @@ void change_lbub(LPdata *lp_data, int j, double lb, double ub)
 
 void change_ub(LPdata *lp_data, int j, double ub)
 {
-   lp_data->si->setColUpper(j,ub);
+   lp_data->si->setColUpper(j, osi_bound(lp_data->si, ub));
    lp_data->lp_is_modified = LP_HAS_BEEN_MODIFIED;
 }
 
@@ -3673,7 +3723,7 @@ void change_ub(LPdata *lp_data, int j, double ub)
 
 void change_lb(LPdata *lp_data, int j, double lb)
 {
-   lp_data->si->setColLower(j,lb);
+   lp_data->si->setColLower(j, osi_bound(lp_data->si, lb));
    lp_data->lp_is_modified = LP_HAS_BEEN_MODIFIED;
 }
 
