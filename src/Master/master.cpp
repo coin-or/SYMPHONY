@@ -1766,6 +1766,8 @@ static int sym_solve_problem(sym_environment *env)
 	 printf(  "* Time Limit Reached                               *\n");
       }else if (termcode == TM_NODE_LIMIT_EXCEEDED){
 	 printf(  "* Node Limit Reached                               *\n");
+      }else if (termcode == TM_ITERATION_LIMIT_EXCEEDED){
+	 printf(  "* Iteration Limit Reached                          *\n");
       }else if (termcode == TM_SIGNAL_CAUGHT){
 	 printf(  "* Abort Requested                                  *\n");
       }else if (termcode == TM_TARGET_GAP_ACHIEVED){
@@ -3212,6 +3214,7 @@ SYMPHONYLIB_EXPORT int sym_is_iteration_limit_reached(sym_environment *env)
 
    switch(env->termcode){
     case TM_NODE_LIMIT_EXCEEDED:
+    case TM_ITERATION_LIMIT_EXCEEDED:
     case TM_FOUND_FIRST_FEASIBLE: 
        return(TRUE);
     default:

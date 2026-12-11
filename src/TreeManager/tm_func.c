@@ -460,6 +460,7 @@ OPENMP_ATOMIC_WRITE
 	     case ERROR__COMM_ERROR:
 OPENMP_ATOMIC_WRITE
 	       tm->termcode = TM_ERROR__COMM_ERROR;
+	       break;
 	       
 	     case ERROR__USER:
 OPENMP_ATOMIC_WRITE
