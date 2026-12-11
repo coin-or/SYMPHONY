@@ -29,6 +29,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <exception>
+#include <string>
 #include <vector>
 
 /* PaPILO first: SYMPHONY's headers define macros such as MAX and MIN */
@@ -67,6 +69,47 @@ static bool is_inf(double v)
    (mip->obj is negated for maximization) and no constant: the constant
    PaPILO's reductions take out of the objective is added to the reduced
    problem's obj_offset */
+
+/*===========================================================================*/
+
+/* Sets PaPILO's parameters from "key=value,key=value", with the names of
+   PaPILO's settings files (e.g. stuffing.enabled=0). Reports and skips a
+   setting that PaPILO doesn't accept. */
+
+static void set_papilo_params(papilo::Presolve<double> &presolve,
+			      const char *settings)
+{
+   papilo::ParameterSet ps = presolve.getParameters();
+   std::string all(settings);
+   size_t pos = 0;
+
+   while (pos < all.size()){
+      size_t end = all.find(',', pos);
+      if (end == std::string::npos){
+	 end = all.size();
+      }
+      std::string kv = all.substr(pos, end - pos);
+      size_t eq = kv.find('=');
+      pos = end + 1;
+      if (kv.empty()){
+	 continue;
+      }
+      if (eq == std::string::npos){
+	 printf("PaPILO presolve: ignoring \"%s\" in prep_papilo_settings "
+		"(not key=value)\n", kv.c_str());
+	 continue;
+      }
+      std::string key = kv.substr(0, eq), val = kv.substr(eq + 1);
+      try{
+	 ps.parseParameter(key.c_str(), val.c_str());
+      }catch (const std::exception &e){
+	 printf("PaPILO presolve: ignoring %s=%s in prep_papilo_settings "
+		"(%s)\n", key.c_str(), val.c_str(), e.what());
+      }
+   }
+}
+
+/*===========================================================================*/
 
 static papilo::Problem<double> mip_to_papilo(MIPdesc *mip)
 {
@@ -435,6 +478,17 @@ int sym_papilo_presolve(sym_environment *env)
    }
    presolve.setVerbosityLevel(verbosity >= 2 ? papilo::VerbosityLevel::kInfo :
 			      papilo::VerbosityLevel::kQuiet);
+   /*
+    * Singleton stuffing is off unless prep_papilo_settings turns it on. It
+    * removes singleton columns and turns the equality rows they were in
+    * into inequalities, with the objective shifted; on MIPLIB 2017 that
+    * weakened SYMPHONY's root cuts (nw04: 16 s without PaPILO, 1,072 s with
+    * it, 27 s with it and stuffing off).
+    */
+   set_papilo_params(presolve, "stuffing.enabled=0");
+   if (env->par.prep_par.papilo_settings[0]){
+      set_papilo_params(presolve, env->par.prep_par.papilo_settings);
+   }
 
    papilo::PresolveResult<double> result = presolve.apply(prob, false);
 
