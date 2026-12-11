@@ -4846,7 +4846,7 @@ SYMPHONYLIB_EXPORT int sym_delete_cols(sym_environment *env, int num,
                                        int * indices)
 {
 
-   int i, j, k, n, nz, num_to_delete = 0, *matBeg, *matInd, *lengths;
+   int i, j, k, n, nz, num_to_delete = 0, *matBeg, *matInd, *lengths, beg;
    //FIXME! how about base varnum? If they are to be deleted???
    double *matVal, *colLb, *colUb, *objN, *obj1N, *obj2N;
    char *isInt, **colName;
@@ -4968,31 +4968,43 @@ SYMPHONYLIB_EXPORT int sym_delete_cols(sym_environment *env, int num,
 
    matBeg[0] = 0;
 
+   /* a problem loaded without names has no colname array */
    for(i = 0, j = 0, k = 0; j < num; i++){
       if (indices[j] == i){
+	 if (colName){
+	    FREE(colName[i]);
+	 }
 	 j++;
 	 continue;
       }
+      /* matBeg[k+1] is matBeg[i] when one column has been deleted so far:
+	 read where column i starts before setting it */
+      beg = matBeg[i];
       matBeg[k+1] = matBeg[k] + lengths[i];
-      memmove(matInd + matBeg[k], matInd + matBeg[i], ISIZE * lengths[i]); 
-      memmove(matVal + matBeg[k], matVal + matBeg[i], DSIZE * lengths[i]); 
+      memmove(matInd + matBeg[k], matInd + beg, ISIZE * lengths[i]); 
+      memmove(matVal + matBeg[k], matVal + beg, DSIZE * lengths[i]); 
       colLb[k] = colLb[i];
       colUb[k] = colUb[i];
       objN[k] = objN[i];
       isInt[k] = isInt[i];
-      colName[k] = colName[i];
+      if (colName){
+	 colName[k] = colName[i];
+      }
       k++;
    }
 
    for(; i < n; i++, k++){
+      beg = matBeg[i];
       matBeg[k+1] = matBeg[k] + lengths[i];
-      memmove(matInd + matBeg[k], matInd + matBeg[i], ISIZE * lengths[i]); 
-      memmove(matVal + matBeg[k], matVal + matBeg[i], DSIZE * lengths[i]); 
+      memmove(matInd + matBeg[k], matInd + beg, ISIZE * lengths[i]); 
+      memmove(matVal + matBeg[k], matVal + beg, DSIZE * lengths[i]); 
       colLb[k] = colLb[i];
       colUb[k] = colUb[i];
       objN[k] = objN[i];
       isInt[k] = isInt[i];
-      colName[k] = colName[i];
+      if (colName){
+	 colName[k] = colName[i];
+      }
    }
 
    if (obj1N){
@@ -5034,7 +5046,9 @@ SYMPHONYLIB_EXPORT int sym_delete_cols(sym_environment *env, int num,
    env->mip->ub = (double *) realloc(colUb, n*DSIZE);
    env->mip->obj = (double *) realloc(objN, n*DSIZE);
    env->mip->is_int = (char *) realloc(isInt, n*CSIZE);
-   env->mip->colname = (char **) realloc(colName, n*sizeof(char *));
+   if (colName){
+      env->mip->colname = (char **) realloc(colName, n*sizeof(char *));
+   }
 
    free(lengths);
 
