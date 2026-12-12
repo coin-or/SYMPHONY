@@ -299,17 +299,8 @@ int resolve_node(sym_environment *env, bc_node *node)
    lp_data->n = env->mip->n;
 
    open_lp_solver(lp_data);
-   //This is a bit of a hack to avoid making a full copy of env->mip 
-   //Should be calling load_lp_prob(lp_data, 0, 0);
-   //Perhaps make MIPdesc an argument of load_lp_prob??
-
-   MIPdesc *mip = env->mip;
-   lp_data->si->loadProblem(lp_data->n, lp_data->m,
-			    mip->matbeg, mip->matind,
-			    mip->matval, mip->lb,
-			    mip->ub, mip->obj,
-			    mip->sense, mip->rhs,
-			    mip->rngval);
+   /* load_lp_prob() with env->mip, without copying it into lp_data */
+   osi_load_mip(lp_data->si, env->mip, lp_data->n, lp_data->m);
 
    /*------------------------------------------------------------------------*\
     * Now go through the branching stuff

@@ -311,8 +311,7 @@ int prep_strengthen_cliques(PREPdesc *P)
    OsiXSolverInterface si;
    handler.setLogLevel(0);
    si.passInMessageHandler(&handler);
-   si.loadProblem(n, m, mip->matbeg, mip->matind, mip->matval, mip->lb,
-		  mip->ub, mip->obj, mip->sense, mip->rhs, mip->rngval);
+   osi_load_mip(&si, mip, n, m);
    for (j = 0; j < n; j++){
       if (mip->is_int[j]){
 	 si.setInteger(j);

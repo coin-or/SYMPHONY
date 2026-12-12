@@ -248,6 +248,12 @@ void size_lp_arrays PROTO((LPdata *lp_data, char do_realloc, char set_max,
 void open_lp_solver PROTO((LPdata *lp_data));
 void close_lp_solver PROTO((LPdata *lp_data));
 void load_lp_prob PROTO((LPdata *lp_data, int scaling, int fastmip));
+#if defined(__OSI_CPLEX__) || defined(__OSI_OSL__) || defined(__OSI_CLP__) \
+|| defined(__OSI_XPRESS__) || defined(__OSI_SOPLEX__) || defined(__OSI_VOL__) \
+|| defined(__OSI_DYLP__) || defined (__OSI_GLPK__)
+double osi_bound PROTO((OsiXSolverInterface *si, double bd));
+void osi_load_mip PROTO((OsiXSolverInterface *si, MIPdesc *mip, int n, int m));
+#endif
 int reset_lp_prob PROTO ((LPdata *lp_data, int scaling, int fastmip));
 int save_lp PROTO((LPdata *lp_data));
 void unload_lp_prob PROTO((LPdata *lp_data));
