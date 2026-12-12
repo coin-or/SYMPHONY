@@ -424,21 +424,32 @@ OPENMP_ATOMIC_UPDATE
          }
       }
       switch (termcode){
-       case LP_D_ITLIM:
        case LP_TIME_LIMIT:
-	 /* now, we set time limit - solver returns the same termcode with itlim */
-	 /* also, we might set iter limit if we are in search heuristics */
+	 /* the time limit (set_timelim() above) */
 	 if (fathom(p, TRUE, FALSE)){  //send in true for interrupted node
 	    return(FUNCTION_TERMINATED_NORMALLY);
 	 }else{
 	    return(FUNCTION_TERMINATED_ABNORMALLY);
+	 }
+       case LP_D_ITLIM:
+	 /* SYMPHONY limits the iterations of a node's LP only in the
+	  * restricted search heuristic (set_itlim() above): then the search
+	  * stops with TM_ITERATION_LIMIT_EXCEEDED. Otherwise the LP solver
+	  * stopped by itself (Clp reports some failures as the iteration
+	  * limit), and the node is not done: treat it like an abandoned LP. */
+	 if (rs_mode_enabled){
+	    if (fathom(p, TRUE, FALSE)){  //send in true for interrupted node
+	       return(FUNCTION_TERMINATED_NORMALLY);
+	    }else{
+	       return(FUNCTION_TERMINATED_ABNORMALLY);
+	    }
 	 }
        case LP_D_INFEASIBLE:
 	 /* The LP is primal unbounded. For the root's first LP, that means the
 	  * LP relaxation is unbounded. After that, the LP has the same or
 	  * tighter bounds and constraints, so it can't be, and the LP solver
 	  * is wrong: treat it like an abandoned LP. */
-	 if (p->bc_index < 1 && p->iter_num < 2){
+	 if (termcode == LP_D_INFEASIBLE && p->bc_index < 1 && p->iter_num < 2){
 	    return(ERROR__DUAL_INFEASIBLE);
 	 }
        case LP_ABANDONED:
