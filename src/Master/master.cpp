@@ -675,6 +675,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    prep_par->clique_strengthening = TRUE;
    prep_par->papilo = FALSE;
    prep_par->papilo_time_limit = 60;
+   prep_par->papilo_settings[0] = 0;
 
    return(termcode);
 }
@@ -6815,6 +6816,10 @@ SYMPHONYLIB_EXPORT int sym_get_str_param(sym_environment *env, const char *key,
       *value = tm_par->cp_exe;
       return(0);
    }
+   else if (strcmp(key, "prep_papilo_settings") == 0){
+      *value = env->par.prep_par.papilo_settings;
+      return(0);
+   }
    return (FUNCTION_TERMINATED_ABNORMALLY);
 }
 
@@ -9012,6 +9017,10 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    }
    else if (strcmp(key, "prep_papilo_time_limit") == 0){
       READ_INT_PAR(prep_par->papilo_time_limit);
+      return(0);
+   }
+   else if (strcmp(key, "prep_papilo_settings") == 0){
+      READ_STR_PAR(prep_par->papilo_settings);
       return(0);
    }
 

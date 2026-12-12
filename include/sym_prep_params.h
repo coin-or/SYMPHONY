@@ -17,6 +17,8 @@
 #ifndef _PREP_PARAMS_H
 #define _PREP_PARAMS_H
 
+#include "sym_proto.h"
+
 /*---------------------------------------------------------------------------*\
 | The list of parameters associated with pre-processing                       |
 |                                                                             |
@@ -49,6 +51,12 @@ typedef struct PREP_PARAMS{
    int               papilo;            /* presolve with PaPILO first (if
 					   SYMPHONY is built with PaPILO) */
    int               papilo_time_limit; /* seconds; 0 or less: no limit */
+   char              papilo_settings[MAX_LINE_LENGTH +1]; /* PaPILO
+					   parameters, "key=value,key=value"
+					   (names as in PaPILO's settings
+					   files); empty: PaPILO's defaults,
+					   except that singleton stuffing is
+					   off */
 }prep_params;
 
 #endif
