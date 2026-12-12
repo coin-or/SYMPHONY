@@ -3549,6 +3549,15 @@ SYMPHONYLIB_EXPORT int sym_get_obj_coeff(sym_environment *env, double *obj)
    }
 
    memcpy(obj, env->mip->obj, DSIZE*env->mip->n);
+   /* A maximization problem's objective is stored negated (see
+      sym_set_obj_sense()); return it as the user gave it, as
+      sym_set_obj_coeff() takes it */
+   if (env->mip->obj_sense == SYM_MAXIMIZE){
+      int i;
+      for (i = 0; i < env->mip->n; i++){
+	 obj[i] = -obj[i];
+      }
+   }
 
    return(FUNCTION_TERMINATED_NORMALLY);
 }
@@ -3567,6 +3576,13 @@ SYMPHONYLIB_EXPORT int sym_get_obj2_coeff(sym_environment *env, double *obj2)
    }
   
    memcpy(obj2, env->mip->obj2, DSIZE*env->mip->n);
+   /* stored negated for a maximization problem, as the first objective */
+   if (env->mip->obj_sense == SYM_MAXIMIZE){
+      int i;
+      for (i = 0; i < env->mip->n; i++){
+	 obj2[i] = -obj2[i];
+      }
+   }
 
    return(FUNCTION_TERMINATED_NORMALLY);
 }
