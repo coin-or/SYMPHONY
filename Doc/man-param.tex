@@ -273,17 +273,27 @@ removed. This is done only when \ptt{prep\_level} is greater than $2$ and
 analysis is used, since these refer to the original constraints. It is limited
 by \ptt{prep\_time\_limit}.
 
-\item[\ptt{prep\_papilo} -- boolean ({\tt 0}).]
+\item[\ptt{prep\_papilo} -- boolean ({\tt 1}).]
 \mysindex{p}{\MP!prep\_papilo}
 If $1$, and SYMPHONY was built with PaPILO (from ThirdParty-Papilo), the
-problem is presolved with PaPILO's default presolvers before SYMPHONY's own
+problem is presolved with PaPILO's default presolvers (except singleton
+stuffing, see \ptt{prep\_papilo\_settings}) before SYMPHONY's own
 preprocessing, which then works on the problem PaPILO reduced, as does the
 search. Afterwards, the solutions are mapped back to the original problem
 with PaPILO's postsolve, and an LP over the continuous variables with the
 integer variables fixed is solved to remove the small violations the
 postsolve can leave. PaPILO is not used when warm starting, keeping the
 description of pruned nodes, using sensitivity analysis or solving a
-multi-criteria problem, since these refer to the original problem.
+multi-criteria problem, since these refer to the original problem. If
+SYMPHONY was built without PaPILO, this parameter has no effect.
+
+\item[\ptt{prep\_papilo\_settings} -- string (empty).]
+\mysindex{p}{\MP!prep\_papilo\_settings}
+PaPILO parameters, as a comma-separated list of {\tt key=value} pairs with
+the names of PaPILO's settings files (for example,
+{\tt presolve.randomseed=1,dualfix.enabled=0}). A setting PaPILO does not
+accept is reported and skipped. Singleton stuffing ({\tt stuffing.enabled})
+is off unless turned on here.
 
 \item[\ptt{prep\_papilo\_time\_limit} -- integer({\tt 60}).]
 \mysindex{p}{\MP!prep\_papilo\_time\_limit}
