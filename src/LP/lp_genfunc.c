@@ -242,6 +242,7 @@ int fathom_branch(lp_prob *p)
 #endif   
    check_ub(p);
    p->iter_num = p->node_iter_num = 0;
+   p->root_cut_start_time = 0.0;
    
    // TODO: replace check_bounds with a better preprocessor
    termcode = LP_OPTIMAL; // just to initialize
@@ -1413,6 +1414,7 @@ int check_tailoff(lp_prob *p)
   
    int i;
    double sum, ub;
+   double time_limit, start_time, now;
 
    if(p->bc_index < 1){
       tailoff_gap_frac *= 1.0091;
@@ -1448,6 +1450,36 @@ int check_tailoff(lp_prob *p)
       obj_hist[0] = p->lp_data->objval;
       
       if (p->bc_index == 0) {
+
+	 /* Stop once the root cuts have used root_cut_time_frac of the time
+	    that was left when the first root round began. The gap test below
+	    is not done in the root, so without this the root can cut until
+	    the time limit */
+#ifdef SYM_COMPILE_IN_LP
+	 time_limit = p->tm->par.time_limit;
+	 start_time = p->tm->start_time;
+#else
+	 time_limit = p->par.time_limit;
+	 start_time = p->start_time;
+#endif
+	 now = wall_clock(NULL);
+	 if (p->root_cut_start_time < 0.0){
+	    /* used up (the root can be solved again after branching was
+	       decided, e.g., when strong branching fixes variables) */
+	    p->has_tailoff = TRUE;
+	    return(TRUE);
+	 }else if (p->root_cut_start_time == 0.0){
+	    p->root_cut_start_time = now;
+	 }else if (p->par.root_cut_time_frac > 0.0 && time_limit >= 0.0 &&
+		   now - p->root_cut_start_time > p->par.root_cut_time_frac *
+		   (time_limit - (p->root_cut_start_time - start_time))){
+	    PRINT(p->par.verbosity, -1,
+		  ("Stopped generating cuts in the root after %.1f seconds "
+		   "(root_cut_time_frac)\n", now - p->root_cut_start_time));
+	    p->root_cut_start_time = -1.0;
+	    p->has_tailoff = TRUE;
+	    return(TRUE);
+	 }
 
 	 /*
           * root policy: generate cuts for min_root_cut_rounds and then stop.
@@ -1514,8 +1546,12 @@ int check_tailoff(lp_prob *p)
 
       /* if there is an upper bound and we want gap based tailoff:
 	 tailoff_gap is false if the average of the consecutive gap ratios is
-	 less than gap_frac */
-      if (p->node_iter_num>gap_backsteps && p->has_ub && gap_backsteps > 0) {
+	 less than gap_frac. Not in the root: with a poor upper bound, the gap
+	 closes slowly even while the lower bound improves well, and this
+	 stopped the root cuts after a round or two (neos-848589: root bound
+	 743 with it, 2295 without, optimum 2351) */
+      if (p->bc_index > 0 &&
+	  p->node_iter_num>gap_backsteps && p->has_ub && gap_backsteps > 0) {
 	 ub = p->ub;
 	 for (i = 1, sum = 0; i <= gap_backsteps; i++) {
 	    sum += (ub - obj_hist[i-1]) / (ub - obj_hist[i]);

@@ -131,6 +131,10 @@ typedef struct LP_PROB{
    double       *obj_history;
    int           has_tailoff;
    int           obj_no_impr_iters;
+   double        root_cut_start_time; /* wall clock time of the first check
+                                         for tailoff in the root; 0 before,
+                                         -1 once root_cut_time_frac of the
+                                         time is used up */
 
    //double        str_br_impr_count; /* if we dont have 3 consequent
    //				       improvements, return to initials */

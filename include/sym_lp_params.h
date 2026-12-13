@@ -212,6 +212,10 @@ typedef struct LP_PARAMS{
 					     generator, the most violated;
 					     0: all (default 20000) */
    int               min_root_cut_rounds;
+   double            root_cut_time_frac; /* stop generating cuts in the root
+                                            after this fraction of the time
+                                            left when cutting began; <= 0: no
+                                            limit */
    int               max_cut_length;
    int               max_cut_length_root; /* if > 0, the length limit at the
                                              root is the larger of this and
