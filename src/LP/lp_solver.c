@@ -2734,6 +2734,148 @@ static double clp_dual_infeasibility(LPdata *lp_data)
 }
 
 /*===========================================================================*\
+ * A lower bound on the LP's optimal value from the row duals y that Clp
+ * returned: the Lagrangian bound
+ *    sum_i (y_i > 0 ? y_i*rlo_i : y_i*rup_i) + sum_j min_{l_j <= x_j <= u_j} d_j*x_j
+ * with d = c - A^T y. Any y gives a bound, so a dual whose sign points to an
+ * infinite row bound is set to zero, and d is computed here from the duals
+ * as used. A reduced cost on the side of an infinite column bound would make
+ * the bound -infinity; if it is at most tol*max(1, max_j |c_j|), it counts as
+ * zero, as for the LP with that cost changed by it. Returns -SYM_INFINITY if
+ * a larger one remains.
+ *
+ * When Clp's dual simplex stops at the iteration limit, its objective is a
+ * lower bound only if the basis is dual feasible for the LP's real bounds.
+ * If the starting basis has free columns at nonbasic values (superbasic),
+ * the dual simplex puts them at artificial bounds, and the objective can be
+ * anything. On supportcase42 in MIPLIB 2017, children whose LP optimum is
+ * 7.34 stopped after 40 iterations at -1.8e7 or at 19,056, and OsiClp's
+ * isDualObjectiveLimitReached() compares that objective with the limit
+ * (coin-or/Clp#392). SYMPHONY then pruned the root and reported a wrong
+ * optimum. With the tolerance below, Clp's duals gave a bound for some of
+ * those LPs, e.g., 7.3437 for one that Clp stopped at 207,533, claiming
+ * the limit 214.32 was reached. The others count as abandoned.
+\*===========================================================================*/
+
+#define LP_DUAL_BOUND_TOL 1e-4
+#define LP_OFF_BOUND_TOL 1e-6
+
+static double lp_bound_from_duals(OsiXSolverInterface *si, double tol)
+{
+   const int n = si->getNumCols(), m = si->getNumRows();
+   const double *y = si->getRowPrice();
+   const double *c = si->getObjCoefficients();
+   const double *clo = si->getColLower(), *cup = si->getColUpper();
+   const double *rlo = si->getRowLower(), *rup = si->getRowUpper();
+   const CoinPackedMatrix *matrix = si->getMatrixByCol();
+   const double infinity = si->getInfinity();
+   double offset = 0.0, bound = 0.0, cmax = 1.0, d;
+   int i, j;
+
+   if (!y || !c || !matrix || si->getObjSense() != 1.0){
+      return(-SYM_INFINITY);
+   }
+   const CoinBigIndex *start = matrix->getVectorStarts();
+   const int *length = matrix->getVectorLengths();
+   const int *index = matrix->getIndices();
+   const double *value = matrix->getElements();
+   double *yy = new double[m];
+
+   for (i = 0; i < m; i++){
+      if (y[i] > 0.0 && rlo[i] > -infinity){
+	 yy[i] = y[i];
+	 bound += y[i]*rlo[i];
+      }else if (y[i] < 0.0 && rup[i] < infinity){
+	 yy[i] = y[i];
+	 bound += y[i]*rup[i];
+      }else{
+	 yy[i] = 0.0;
+      }
+   }
+   for (j = 0; j < n; j++){
+      cmax = MAX(cmax, fabs(c[j]));
+   }
+   tol *= cmax;
+   for (j = 0; j < n; j++){
+      d = c[j];
+      for (CoinBigIndex k = start[j]; k < start[j] + length[j]; k++){
+	 d -= value[k]*yy[index[k]];
+      }
+      if (d > 0.0){
+	 if (clo[j] > -infinity){
+	    bound += d*clo[j];
+	 }else if (d > tol){
+	    break;
+	 }
+      }else if (d < 0.0){
+	 if (cup[j] < infinity){
+	    bound += d*cup[j];
+	 }else if (d < -tol){
+	    break;
+	 }
+      }
+   }
+   delete[] yy;
+   if (j < n){
+      return(-SYM_INFINITY);
+   }
+   /* Osi's objective value is c^T x minus the offset */
+   si->getDblParam(OsiObjOffset, offset);
+   return(bound - offset);
+}
+
+/*===========================================================================*\
+ * How much of Clp's objective comes from nonbasic columns and rows away
+ * from their bounds: the sum of |reduced cost| (|dual| for a row) times the
+ * distance to the nearest bound (to 0 for a free one). With every nonbasic
+ * at a bound, the objective is the value of Clp's duals for the statuses it
+ * gives, and the dual simplex keeps them (nearly) dual feasible, so it is a
+ * bound on the LP's value. A nonbasic away from its bounds is a free column
+ * at a nonbasic value (superbasic) or one that the dual simplex has put at
+ * an artificial bound; then the objective is not a bound.
+\*===========================================================================*/
+
+static double clp_distance_to_bound(double v, double lo, double up,
+				    double infinity)
+{
+   if (lo > -infinity && up < infinity){
+      return(MIN(fabs(v - lo), fabs(v - up)));
+   }else if (lo > -infinity){
+      return(fabs(v - lo));
+   }else if (up < infinity){
+      return(fabs(v - up));
+   }
+   return(fabs(v));
+}
+
+static double clp_off_bound_part(OsiXSolverInterface *si)
+{
+   ClpSimplex *clp = si->getModelPtr();
+   const int n = si->getNumCols(), m = si->getNumRows();
+   const double *x = si->getColSolution(), *act = si->getRowActivity();
+   const double *dj = si->getReducedCost(), *pi = si->getRowPrice();
+   const double *clo = si->getColLower(), *cup = si->getColUpper();
+   const double *rlo = si->getRowLower(), *rup = si->getRowUpper();
+   const double infinity = si->getInfinity();
+   double part = 0.0;
+   int i;
+
+   for (i = 0; i < n; i++){
+      if (clp->getColumnStatus(i) != ClpSimplex::basic && dj[i] != 0.0){
+	 part += fabs(dj[i])*clp_distance_to_bound(x[i], clo[i], cup[i],
+						     infinity);
+      }
+   }
+   for (i = 0; i < m; i++){
+      if (clp->getRowStatus(i) != ClpSimplex::basic && pi[i] != 0.0){
+	 part += fabs(pi[i])*clp_distance_to_bound(act[i], rlo[i], rup[i],
+						     infinity);
+      }
+   }
+   return(part);
+}
+
+/*===========================================================================*\
  * Return nonzero if Clp ended with a result that SYMPHONY can't trust:
  * - optimal after giving up in primal with flagged variables (secondary
  *   status 5). On rocII-5-11 an infeasible node LP came back "optimal" with
@@ -3073,6 +3215,40 @@ int dual_simplex(LPdata *lp_data, int *iterd)
       // This is the only posibility left.
       term = LP_TIME_LIMIT;
    }
+
+#ifdef __OSI_CLP__
+   /* When Clp stops at the iteration or time limit with nonbasic columns
+    * or rows away from their bounds (see clp_off_bound_part()), its
+    * objective need not be a bound on the LP's value, and OsiClp says the
+    * dual objective limit is reached whenever that objective is above the
+    * limit (coin-or/Clp#392). Then use the bound from the row duals (see
+    * lp_bound_from_duals()) instead: the limit is reached only if the bound
+    * is above it. With no bound, the result says nothing: the LP counts as
+    * abandoned, or after the time limit, its value is -infinity. */
+   char no_bound = FALSE, use_bound = FALSE;
+   double dual_bound = 0.0;
+   if ((term == LP_D_ITLIM || term == LP_D_OBJLIM || term == LP_TIME_LIMIT) &&
+       si->getModelPtr()->status() == 3 &&
+       clp_off_bound_part(si) >
+       LP_OFF_BOUND_TOL*MAX(1.0, fabs(si->getObjValue()))){
+      double limit = SYM_INFINITY;
+      si->getDblParam(OsiDualObjectiveLimit, limit);
+      dual_bound = lp_bound_from_duals(si, LP_DUAL_BOUND_TOL);
+      use_bound = TRUE;
+      if (dual_bound <= -SYM_INFINITY){
+	 no_bound = TRUE;
+	 if (term != LP_TIME_LIMIT && !clp_deadline_passed(si)){
+	    term = LP_ABANDONED;
+	 }else{
+	    term = LP_TIME_LIMIT;
+	 }
+      }else if (dual_bound > limit){
+	 term = LP_D_OBJLIM;
+      }else if (term == LP_D_OBJLIM){
+	 term = clp_deadline_passed(si) ? LP_TIME_LIMIT : LP_D_ITLIM;
+      }
+   }
+#endif
    
    lp_data->termcode = term;
    
@@ -3081,6 +3257,11 @@ int dual_simplex(LPdata *lp_data, int *iterd)
       *iterd = si->getIterationCount();
       
       lp_data->objval = si->getObjValue();
+#ifdef __OSI_CLP__
+      if (use_bound){
+	 lp_data->objval = no_bound ? -SYM_INFINITY : dual_bound;
+      }
+#endif
 
       /* Get relevant data */
       get_x(lp_data);
@@ -3133,7 +3314,7 @@ int dual_simplex(LPdata *lp_data, int *iterd)
 	 printf("OSI: the LP solver reports the LP primal unbounded\n\n");
       }else
 #ifdef __OSI_CLP__
-      if (si->getModelPtr()->secondaryStatus() != 10)
+      if (si->getModelPtr()->secondaryStatus() != 10 && !no_bound)
 #endif
       printf("OSI Abandoned calculation: Code %i \n\n", term);
    }
