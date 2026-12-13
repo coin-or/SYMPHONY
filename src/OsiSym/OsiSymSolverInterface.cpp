@@ -1882,18 +1882,35 @@ void OsiSymSolverInterface::writeMps(const char *filename,
       sym_is_integer(env_, i, &isInteger[i]);
    }
 
+   /* As OsiSolverInterface::writeMpsNative(): the objective is written for
+      minimization unless objSense is -1, negated if that is not the
+      problem's sense, and the offset (part of the objective, c.x - offset)
+      changes sign with it */
+   double *obj = new double[n];
+   double objOffset = 0.0;
+   memcpy(obj, getObjCoefficients(), n*sizeof(double));
+   getDblParam(OsiObjOffset, objOffset);
+   if (getObjSense()*(objSense == 0.0 ? 1.0 : objSense) < 0.0){
+      for (i = 0; i < n; i++){
+	 obj[i] = -obj[i];
+      }
+      objOffset = -objOffset;
+   }
+
    CoinMpsIO mps;
-   mps.setMpsData(*colMat, getInfinity(), getColLower(), 
-		  getColUpper(), getObjCoefficients(), isInteger, 
+   mps.setMpsData(*colMat, getInfinity(), getColLower(),
+		  getColUpper(), obj, isInteger,
 		  getRowSense(), getRightHandSide(),
 		  getRowRange(), colnames, rownames);
-   
+   mps.setObjectiveOffset(objOffset);
+
    string f(filename);
    string e(extension);
    string fullname = f + "." + e;
 
    mps.writeMps(fullname.c_str());
-   
+
+   delete [] obj;
    delete [] isInteger;
 
 }
