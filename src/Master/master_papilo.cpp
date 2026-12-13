@@ -450,11 +450,13 @@ int sym_papilo_presolve(sym_environment *env)
    /*
     * A warm start, kept nodes and sensitivity analysis refer to the user's
     * rows and columns, and a multi-criteria solve changes the objective.
+    * (PaPILO is on by default, so this is reported only at verbosity 1 and
+    * above, not on every warm solve.)
     */
    if (env->par.tm_par.warm_start ||
        env->par.tm_par.keep_description_of_pruned == KEEP_IN_MEMORY ||
        env->par.tm_par.sensitivity_analysis || env->par.multi_criteria){
-      if (verbosity >= 0){
+      if (verbosity >= 1){
 	 printf("PaPILO presolve: skipped (warm start, kept nodes, "
 		"sensitivity analysis or multiple criteria)\n");
       }

@@ -519,7 +519,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    lp_par->sos_branching_max_level = 10;
 
    /* feasibility pump */
-   lp_par->fp_enabled          = SYM_FEAS_PUMP_DISABLE;//SYM_FEAS_PUMP_DEFAULT;
+   lp_par->fp_enabled          = SYM_FEAS_PUMP_DEFAULT;
    lp_par->fp_max_cycles       = 100;
    lp_par->fp_binaries_only    = TRUE;
    lp_par->fp_time_limit       = 50;
@@ -673,7 +673,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    prep_par->keep_track = 0;
    prep_par->time_limit = 500;
    prep_par->clique_strengthening = TRUE;
-   prep_par->papilo = FALSE;
+   prep_par->papilo = TRUE; /* only if SYMPHONY was built with PaPILO */
    prep_par->papilo_time_limit = 60;
    prep_par->papilo_settings[0] = 0;
 
