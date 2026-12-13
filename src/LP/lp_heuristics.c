@@ -1574,7 +1574,7 @@ int fp_should_call_fp(lp_prob *p, int branching, int *should_call,
    if(p->bc_level < 1 && p->lp_stat.fp_calls > 0 &&
       p->comp_times.fp >= 0.5*p->par.fp_time_limit){
       *should_call = FALSE;
-   }else if (!should_call){
+   }else if (!*should_call){
       if(p->bc_level > 0 && !p->has_ub && 
 	 (p->lp_stat.fp_calls <= 3 || NUM_NODES >= 100)){
 	if(p->lp_stat.fp_calls <= 3){
@@ -1638,7 +1638,7 @@ int diving_search(lp_prob *p, double *solutionValue, double *colSolution,
 						 p->lp_stat.str_br_lp_calls -
 						 p->lp_stat.fp_lp_calls + 1) + 1);
 
-  if (nz > 1e6 || lp_iter_limit > 5e3 || NUM_NODES > 1) return FALSE;
+  if (nz > 1e6 || lp_iter_limit > 5e3) return FALSE;
 
   
   if(has_ub){// || nz > 1.5e5){

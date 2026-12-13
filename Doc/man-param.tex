@@ -1225,6 +1225,15 @@ Limits on the feasibility jump heuristic, as multiples of the number of nonzeros
 in the constraint matrix: the total effort, and the effort without an
 improvement after which it stops. It also stops at the time limit.
 
+\item[\ptt{tree\_heur\_time\_frac} -- double (0.1).]
+\mysindex{p}{\LP!tree\_heur\_time\_frac}
+The primal heuristics that run before branching (diving, the feasibility
+pump, RINS, fix-and-relax and the local searches that follow a new
+solution) are called in the root node, and at other nodes only while
+they have taken less than this fraction of the time so far. Each of them
+also has its own frequency and limits. With 0 or less, they are called
+only in the root node.
+
 \item[\ptt{fp\_enabled} -- integer ({\tt SYM\_FEAS\_PUMP\_DEFAULT}\{1\}).] 
 \mysindex{p}{\LP!fp\_enabled}
 Determines the overall policy of using the feasibility pump heuristic to find

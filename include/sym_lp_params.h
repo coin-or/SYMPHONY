@@ -212,6 +212,11 @@ typedef struct LP_PARAMS{
 					     generator, the most violated;
 					     0: all (default 20000) */
    int               min_root_cut_rounds;
+   double            tree_heur_time_frac; /* call the heuristics before
+                                             branching outside the root while
+                                             they have used less than this
+                                             fraction of the time; <= 0: only
+                                             in the root */
    double            root_cut_time_frac; /* stop generating cuts in the root
                                             after this fraction of the time
                                             left when cutting began; <= 0: no
