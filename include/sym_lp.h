@@ -135,6 +135,9 @@ typedef struct LP_PROB{
                                          for tailoff in the root; 0 before,
                                          -1 once root_cut_time_frac of the
                                          time is used up */
+   int           rs_next_node;  /* in the tree, RINS is tried again once
+                                   this many nodes are analyzed */
+   int           rs_interval;   /* nodes between RINS tries in the tree */
 
    //double        str_br_impr_count; /* if we dont have 3 consequent
    //				       improvements, return to initials */

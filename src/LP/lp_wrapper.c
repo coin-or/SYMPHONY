@@ -1116,20 +1116,35 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
       }else{
 	reg_factor = MAX(100, 20*p->par.fr_frequency); 
       }
+      if(reg_factor < 1) reg_factor = 1;
 
       double rs_min_gap = 0.5;
       if(p->bc_index >= 0) rs_min_gap = p->par.rs_min_gap;
       
+      /* In the tree, RINS is tried at the first node with heuristic time
+	 left (tree_heur_time_frac) after rs_next_node nodes are analyzed.
+	 The interval starts at 100 nodes and grows by half after each try
+	 that finds nothing, as in Cbc. */
       if((!p->par.disable_obj || (p->par.disable_obj && p->bc_level < 10)) && 
 	 p->par.rs_enabled && dual_gap > rs_min_gap && !branching &&
 	 p->par.rs_dive_level > 0 && 
 	 is_last_iter && 
-	 (p->lp_stat.rs_calls - p->lp_stat.rs_last_sol_call <= 20) && 
-	 (p->tm->stat.analyzed < 10000 ||
-	  (p->tm->stat.analyzed <  100000 && !p->has_ub)) &&  
-	 (p->bc_level < 1 || reg_factor % reg_base == 0)){
-	 if(restricted_search (p, &true_objval, col_sol, heur_solution,
-			       RINS_SEARCH, t_lb)){
+	 (p->bc_level < 1 ?
+	  ((p->lp_stat.rs_calls - p->lp_stat.rs_last_sol_call <= 20) &&
+	   (p->tm->stat.analyzed < 10000 ||
+	    (p->tm->stat.analyzed <  100000 && !p->has_ub))) :
+	  p->tm->stat.analyzed >= p->rs_next_node)){
+	 int rs_found = restricted_search (p, &true_objval, col_sol,
+					   heur_solution, RINS_SEARCH, t_lb);
+	 if (p->bc_level > 0){
+	    if (rs_found || p->rs_interval < 1){
+	       p->rs_interval = 100;
+	    }else{
+	       p->rs_interval += p->rs_interval/2;
+	    }
+	    p->rs_next_node = p->tm->stat.analyzed + p->rs_interval;
+	 }
+	 if(rs_found){
 	  feasible    = IP_HEUR_FEASIBLE;
 	  memcpy(col_sol, heur_solution, DSIZE*lp_data->n);	  
 	  if(true_objval > t_lb + lpetol100){
@@ -1152,7 +1167,7 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
 	 p->par.fr_dive_level > 0 && 
 	 is_last_iter && //p->bc_level < 1 &&
 	 (p->lp_stat.fr_calls - p->lp_stat.fr_last_sol_call <= 20) && 
-	 (p->bc_level < 1 || (reg_factor % reg_base == 0)) &&
+	 (p->bc_level < 1 || (reg_base % reg_factor == 0)) &&
 	 (p->tm->stat.analyzed < 10000 || 
 	  (p->tm->stat.analyzed <  100000 && !p->has_ub))){ 
 
@@ -1701,8 +1716,18 @@ int select_candidates_u(lp_prob *p, int *cuts, int *new_vars,
 
    {
       /* it seems we are going to branch. Before doing that, we should invoke
-       * heuristics. */
-      if (p->bc_index < 1) {
+       * heuristics: always in the root, and in the rest of the tree while
+       * they have taken less than tree_heur_time_frac of the time so far
+       * (each heuristic also has its own frequency and limits) */
+      double elapsed;
+#ifdef SYM_COMPILE_IN_LP
+      elapsed = wall_clock(NULL) - p->tm->start_time;
+#else
+      elapsed = wall_clock(NULL) - p->start_time;
+#endif
+      if (p->bc_index < 1 ||
+	  (p->par.tree_heur_time_frac > 0.0 &&
+	   p->comp_times.primal_heur < p->par.tree_heur_time_frac*elapsed)) {
 	 double oldobj = (p->has_ub ? p->ub : SYM_INFINITY);
 	 int feas_status = is_feasible_u(p, FALSE, TRUE);
 	 p->comp_times.primal_heur += used_time(&p->tt);
