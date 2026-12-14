@@ -797,6 +797,8 @@ Determines when tailoff is detected in the LP module.
 Tailoff is reported if the average ratio of the current gap to the
 previous iteration's gap over the last \ptt{tailoff\_gap\_backsteps}
 iterations wasn't at least \ptt{tailoff\_gap\_frac}.
+This test is not done in the root node, where a poor upper bound would
+stop the cuts while the lower bound is still improving well.
 
 \item[\ptt{tailoff\_obj\_backsteps, tailoff\_obj\_frac} -- integer, double
 (2, .99).] 
@@ -804,6 +806,12 @@ iterations wasn't at least \ptt{tailoff\_gap\_frac}.
 \mysindex{p}{\LPP!tailoff\_obj\_frac}
 Same as above, only the ratio is taken with respect to the change in
 objective function values instead of the change in the gap.
+
+\item[\ptt{root\_cut\_time\_frac} -- double (0.1).]
+\mysindex{p}{\LPP!root\_cut\_time\_frac}
+If there is a time limit, the root node stops generating cuts and
+branches once the cut rounds have taken this fraction of the time that
+was left when they began. A value of 0 or less means no limit.
 
 \item[\ptt{ineff\_cnt\_to\_delete} -- integer (0).]
 \mysindex{p}{\LPP!ineff\_cnt\_to\_delete}
@@ -1121,7 +1129,7 @@ more details.
 \mysindex{p}{\LPP!generate\_cgl\_oddhole\_cuts}
 \item[\ptt{generate\_cgl\_flowcover\_cuts} -- integer ({\tt GENERATE\_DEFAULT}).] 
 \mysindex{p}{\LPP!generate\_cgl\_flowcover\_cuts}
-\item[\ptt{generate\_cgl\_mir\_cuts} -- integer ({\tt DO\_NOT\_GENERATE}).] 
+\item[\ptt{generate\_cgl\_mir\_cuts} -- integer ({\tt GENERATE\_ONLY\_IN\_ROOT}).] 
 \mysindex{p}{\LPP!generate\_cgl\_mir\_cuts}
 \ \\ \ \\
 This set of parameters is for controlling when certain classes of cuts are to

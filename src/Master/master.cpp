@@ -382,6 +382,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    lp_par->max_cut_num_per_iter_root = 500;
    lp_par->max_cut_num_per_call = 20000;
    lp_par->min_root_cut_rounds = 100;
+   lp_par->root_cut_time_frac = 0.1;
    lp_par->tried_long_cuts = FALSE;
    lp_par->max_cut_length = 100;
    lp_par->max_cut_length_root = 1000;
@@ -400,7 +401,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    lp_par->cgl.generate_cgl_oddhole_cuts = DO_NOT_GENERATE;
    lp_par->cgl.generate_cgl_clique_cuts = GENERATE_DEFAULT;
    lp_par->cgl.generate_cgl_probing_cuts = GENERATE_DEFAULT;
-   lp_par->cgl.generate_cgl_mir_cuts = DO_NOT_GENERATE;
+   lp_par->cgl.generate_cgl_mir_cuts = GENERATE_ONLY_IN_ROOT;
    lp_par->cgl.generate_cgl_twomir_cuts = GENERATE_ONLY_IN_ROOT;
    lp_par->cgl.generate_cgl_flowcover_cuts = GENERATE_DEFAULT;
    lp_par->cgl.generate_cgl_rounding_cuts = DO_NOT_GENERATE;
@@ -6696,6 +6697,10 @@ SYMPHONYLIB_EXPORT int sym_get_dbl_param(sym_environment *env, const char *key,
       *value = lp_par->cgl.probing_max_seconds;
       return(0);
    }
+   else if (strcmp(key, "root_cut_time_frac") == 0) {
+      *value = lp_par->root_cut_time_frac;
+      return(0);
+   }
    else if (strcmp(key, "fp_time_limit") == 0) {
       *value = lp_par->fp_time_limit;
       return(0);
@@ -8628,6 +8633,11 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    }
    else if (strcmp(key, "fp_binaries_only") == 0) {
       READ_INT_PAR(lp_par->fp_binaries_only);
+      return(0);
+   }
+   else if (strcmp(key, "root_cut_time_frac") == 0 ||
+	    strcmp(key, "LP_root_cut_time_frac") == 0){
+      READ_DBL_PAR(lp_par->root_cut_time_frac);
       return(0);
    }
    else if (strcmp(key, "fp_time_limit") == 0) {
