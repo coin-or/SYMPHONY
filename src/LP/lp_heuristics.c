@@ -1593,6 +1593,14 @@ int fp_should_call_fp(lp_prob *p, int branching, int *should_call,
       
    p->par.fp_frequency = orig_fp_freq;
    
+   /* In the tree, the default pump runs only while there is no incumbent,
+      and at most a few times: repeated calls there rarely find a solution
+      and use up the time for tree heuristics (tree_heur_time_frac). */
+   if (p->bc_level > 0 && p->par.fp_enabled == SYM_FEAS_PUMP_DEFAULT &&
+       (p->has_ub || p->lp_stat.fp_calls > 3)){
+      *should_call = FALSE;
+   }
+   
    if (*should_call == TRUE) {
       p->lp_stat.num_fp_calls_in_path++;
    }
@@ -4589,6 +4597,12 @@ int restricted_search(lp_prob *p, double *solutionValue, double *colSolution,
 
      int dec_fac = MIN(3, (int)(dual_gap/10.0));     
      max_int_fixed_ratio -= dec_fac*0.05; 
+     /* In the tree, ask only that a fifth of the integer variables agree,
+	as in Cbc: the node limit of the sub-MIP and tree_heur_time_frac
+	bound the time it takes. */
+     if (p->bc_level > 0 && max_int_fixed_ratio > 0.2){
+	max_int_fixed_ratio = 0.2;
+     }
      
      if((int_num > 10 && (init_int_cnt + init_fixed_int_cnt)/(1.0*int_num) < max_int_fixed_ratio) || 
 	(c_num > 100 && (init_c_cnt + init_fixed_c_cnt)/(1.0*(c_num+1)) < max_c_fixed_ratio)){
@@ -5069,10 +5083,17 @@ int restricted_search(lp_prob *p, double *solutionValue, double *colSolution,
   sym_set_int_param(env, "node_limit", node_limit);
   sym_set_dbl_param(env, "gap_limit", real_gap_limit); 
   sym_set_int_param(env, "rs_mode_enabled", TRUE);
-  if(p->bc_level < 1){
-     sym_set_int_param(env, "rs_lp_iter_limit", (int)(5e8/unfix_nz));
+  /* In the tree, the RINS sub-MIP searches depth first: it is there to find
+     a solution within its node limit, and best first hardly ever did. */
+  if (fr_mode == RINS_SEARCH && p->bc_level > 0){
+     sym_set_int_param(env, "node_selection_rule", DEPTH_FIRST_SEARCH);
+  }
+  /* RINS in the tree gets the same LP iteration limit as in the root: with
+     2000 iterations for the whole sub-MIP, it hardly ever found anything. */
+  if(p->bc_level < 1 || fr_mode == RINS_SEARCH){
+     sym_set_int_param(env, "rs_lp_iter_limit", (int)(5e8/MAX(unfix_nz, 1)));
   }else{
-     sym_set_int_param(env, "rs_lp_iter_limit", MIN(2000, (int)(2.0*1e8/unfix_nz)));
+     sym_set_int_param(env, "rs_lp_iter_limit", MIN(2000, (int)(2.0*1e8/MAX(unfix_nz, 1))));
   }
 
   if(fr_mode == FR_SEARCH && p->lp_stat.fr_calls < 1) 

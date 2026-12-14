@@ -1121,16 +1121,30 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
       double rs_min_gap = 0.5;
       if(p->bc_index >= 0) rs_min_gap = p->par.rs_min_gap;
       
+      /* In the tree, RINS is tried at the first node with heuristic time
+	 left (tree_heur_time_frac) after rs_next_node nodes are analyzed.
+	 The interval starts at 100 nodes and grows by half after each try
+	 that finds nothing, as in Cbc. */
       if((!p->par.disable_obj || (p->par.disable_obj && p->bc_level < 10)) && 
 	 p->par.rs_enabled && dual_gap > rs_min_gap && !branching &&
 	 p->par.rs_dive_level > 0 && 
 	 is_last_iter && 
-	 (p->lp_stat.rs_calls - p->lp_stat.rs_last_sol_call <= 20) && 
-	 (p->tm->stat.analyzed < 10000 ||
-	  (p->tm->stat.analyzed <  100000 && !p->has_ub)) &&  
-	 (p->bc_level < 1 || reg_base % reg_factor == 0)){
-	 if(restricted_search (p, &true_objval, col_sol, heur_solution,
-			       RINS_SEARCH, t_lb)){
+	 (p->bc_level < 1 ?
+	  ((p->lp_stat.rs_calls - p->lp_stat.rs_last_sol_call <= 20) &&
+	   (p->tm->stat.analyzed < 10000 ||
+	    (p->tm->stat.analyzed <  100000 && !p->has_ub))) :
+	  p->tm->stat.analyzed >= p->rs_next_node)){
+	 int rs_found = restricted_search (p, &true_objval, col_sol,
+					   heur_solution, RINS_SEARCH, t_lb);
+	 if (p->bc_level > 0){
+	    if (rs_found || p->rs_interval < 1){
+	       p->rs_interval = 100;
+	    }else{
+	       p->rs_interval += p->rs_interval/2;
+	    }
+	    p->rs_next_node = p->tm->stat.analyzed + p->rs_interval;
+	 }
+	 if(rs_found){
 	  feasible    = IP_HEUR_FEASIBLE;
 	  memcpy(col_sol, heur_solution, DSIZE*lp_data->n);	  
 	  if(true_objval > t_lb + lpetol100){

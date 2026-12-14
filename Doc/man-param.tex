@@ -1231,8 +1231,13 @@ The primal heuristics that run before branching (diving, the feasibility
 pump, RINS, fix-and-relax and the local searches that follow a new
 solution) are called in the root node, and at other nodes only while
 they have taken less than this fraction of the time so far. Each of them
-also has its own frequency and limits. With 0 or less, they are called
-only in the root node.
+also has its own frequency and limits. Outside the root, RINS is tried
+about every 100 nodes (the interval grows by half after each try that
+finds nothing), needs only a fifth of the integer variables to agree
+between the LP solution and the incumbent, and searches its sub-MIP depth
+first; the default feasibility pump runs there only while there is no
+incumbent, and at most a few times. With 0 or less, they are called only
+in the root node.
 
 \item[\ptt{fp\_enabled} -- integer ({\tt SYM\_FEAS\_PUMP\_DEFAULT}\{1\}).] 
 \mysindex{p}{\LP!fp\_enabled}
