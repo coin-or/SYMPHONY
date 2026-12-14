@@ -59,6 +59,8 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
 			const double *fix_val,
 			double *solution_value, double *betterSolution);
 static char fp_wide_general(var_desc *v, double etol);
+static char fj_check_solution(lp_prob *p, const double *x, double tol);
+static char polish_continuous(lp_prob *p, double *x, double tol);
 
 /*===========================================================================*/
 int feasibility_pump (lp_prob *p, char *found_better_solution, double &solution_value, 
@@ -84,6 +86,7 @@ int feasibility_pump (lp_prob *p, char *found_better_solution, double &solution_
     * each column of the pump's LP solution moved (-1: never) */
    int                     *last_moved = NULL;
    double                  *x_prev = NULL;
+   double                  *polish_x = NULL;
    FPvars                 **vars;
    double                   gap           = model->getInfinity();
    double                   obj_lb        = lp_data->objval;
@@ -164,6 +167,14 @@ int feasibility_pump (lp_prob *p, char *found_better_solution, double &solution_
 			   (solution_value < SYM_INFINITY/2 ? colSolution : NULL));
    x_ip = fp_data->x_ip;
    x_lp = fp_data->x_lp;
+   /* a copy of the pump's points for polish_continuous(), if there are
+    * continuous variables */
+   for (i = 0; i < n; i++) {
+      if (!lp_data->vars[i]->is_int) {
+	 polish_x = (double *) malloc(n*DSIZE);
+	 break;
+      }
+   }
    last_moved = (int *) malloc(n*ISIZE);
    x_prev = (double *) malloc(n*DSIZE);
    for (i = 0; i < n; i++) {
@@ -300,13 +311,24 @@ int feasibility_pump (lp_prob *p, char *found_better_solution, double &solution_
       }
 
       if (is_feasible == TRUE) {
+	 /* As in Cbc's pump ("cont solution"): the continuous variables come
+	  * from the pump's distance LP, so fix the integer variables and
+	  * re-optimize the continuous ones for the true objective. The pump
+	  * itself goes on from x_ip. */
+	 double *sol_x = x_ip;
+	 if (polish_x) {
+	    memcpy(polish_x, x_ip, n*DSIZE);
+	    if (polish_continuous(p, polish_x, lpetol)) {
+	       sol_x = polish_x;
+	    }
+	 }
          new_solution_value = 0;
          for (i=0;i<n;i++) {
-            new_solution_value += x_ip[i]*mip_obj[i];
+            new_solution_value += sol_x[i]*mip_obj[i];
          }
          if (new_solution_value<solution_value-p->par.granularity-lpetol) {
 	    /* we found what we wanted */
-	    memcpy(betterSolution, x_ip, n*DSIZE);
+	    memcpy(betterSolution, sol_x, n*DSIZE);
 
 	    solution_value = new_solution_value;
             indices = p->lp_data->tmp.i1;          /* n */
@@ -400,10 +422,26 @@ int feasibility_pump (lp_prob *p, char *found_better_solution, double &solution_
 		       betterSolution)) {
          *found_better_solution = TRUE;
          p->lp_stat.fp_num_sols++;
+	 /* as Cbc does: free the continuous variables it fixed, and
+	  * re-optimize them with the integers fixed */
+	 if (polish_x) {
+	    memcpy(polish_x, betterSolution, n*DSIZE);
+	    if (polish_continuous(p, polish_x, lpetol)) {
+	       new_solution_value = 0;
+	       for (i = 0; i < n; i++) {
+		  new_solution_value += polish_x[i]*mip_obj[i];
+	       }
+	       if (new_solution_value < solution_value) {
+		  memcpy(betterSolution, polish_x, n*DSIZE);
+		  solution_value = new_solution_value;
+	       }
+	    }
+	 }
       }
    }
    FREE(last_moved);
    FREE(x_prev);
+   FREE(polish_x);
 
    p->lp_stat.fp_poor_sols = num_poor_sols;
    p->lp_stat.fp_lp_total_iter_num += total_iter_cnt;
@@ -1143,12 +1181,14 @@ static double fp_time_left(lp_prob *p)
 /*===========================================================================*/
 /* After the pump finds no solution, do as Cbc's pump does: fix the integer
  * variables whose value in the pump's LP solutions never moved (last_moved[i]
- * < 0) and is integral, and solve the rest with a small branch and bound (with
- * preprocessing and cuts, at most 1000 nodes and 30 s). Unlike Cbc, the
- * continuous variables are left free. It is skipped if fewer than half of the
- * integer variables are fixed, or if the fixed values break a row with no free
- * variable. Returns TRUE if it finds a better solution, which it puts in
- * betterSolution and *solution_value.
+ * < 0) and is integral, and, as Cbc does by default, the continuous variables
+ * that never moved from a bound; then solve the rest with a small branch and
+ * bound (with preprocessing and cuts, depth first, at most 1000 nodes and
+ * 30 s). Like Cbc's, it runs however few variables are fixed (but not with
+ * none of the integers), and is skipped if the fixed values break a row with
+ * no free variable. Returns TRUE if it finds a better solution, which it puts
+ * in betterSolution and *solution_value; the caller then re-optimizes the
+ * continuous variables.
  * With fix_val (when the pump rounds only some of the integers,
  * fp_binaries_only), it instead fixes the integers the pump rounds at fix_val
  * and solves for the other integers and the continuous variables; last_moved
@@ -1171,9 +1211,11 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
    const int *matind = matrix->getIndices();
    const double *matval = matrix->getElements();
    int node_limit = 1000;
-   double time_limit = 30.0, start_time = wall_clock(NULL), min_fix = 0.5;
-   int i, j, fixed_cnt = 0, int_cnt = 0, free_m = 0;
-   int unfix_nz = 0, nodes = 0, found = FALSE, rows_checked = FALSE;
+   double time_limit = 30.0, start_time = wall_clock(NULL);
+   const double *lb = si->getColLower(), *ub = si->getColUpper();
+   int i, j, fixed_cnt = 0, int_cnt = 0, free_m = 0, fixed_c_cnt = 0;
+   int unfix_nz = 0, found = FALSE, rows_checked = FALSE;
+   int termcode = 0;
    double offset = 0.0, value = 0.0, v;
    const char *status = "";
    char *type;
@@ -1197,6 +1239,17 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
       type[i] = 'N';
       val[i] = 0.0;
       if (!lp_data->vars[i]->is_int) {
+	 if (!fix_val && last_moved[i] < 0) {
+	    if (x_lp[i] < lb[i] + 1e-8) {
+	       type[i] = 'F';
+	       val[i] = lb[i];
+	       fixed_c_cnt++;
+	    } else if (x_lp[i] > ub[i] - 1e-8) {
+	       type[i] = 'F';
+	       val[i] = ub[i];
+	       fixed_c_cnt++;
+	    }
+	 }
 	 continue;
       }
       int_cnt++;
@@ -1219,8 +1272,8 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
       }
    }
 
-   if (!fix_val && (fixed_cnt == 0 || fixed_cnt < min_fix*int_cnt)) {
-      status = "too few fixed";
+   if (!fix_val && fixed_cnt == 0) {
+      status = "no integers fixed";
       goto done;
    }
 
@@ -1245,8 +1298,8 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
    }
    rows_checked = TRUE;
 
-   env = lp_to_sym(p, lp_data, FALSE, fixed_cnt, type, val, &offset,
-		   &unfix_nz, new_ind);
+   env = lp_to_sym(p, lp_data, FALSE, fixed_cnt + fixed_c_cnt, type, val,
+		   &offset, &unfix_nz, new_ind);
 
    /* as for restricted search: no heuristics that solve a sub-MIP */
    sym_set_int_param(env, "verbosity", -5);
@@ -1267,15 +1320,18 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
    sym_set_int_param(env, "generate_cgl_cuts", TRUE);
    sym_set_int_param(env, "prep_level", 5);
    sym_set_int_param(env, "rs_mode_enabled", TRUE);
-   sym_set_int_param(env, "rs_lp_iter_limit", (int)(5e8/MAX(unfix_nz, 1)));
+   /* Search depth first, to find a solution within the node limit; best
+    * first hardly ever did. The time and node limits bound the effort: the
+    * LP iteration limit of restricted search, 5e8/nonzeros, stopped it
+    * within a second on larger problems (map10). */
+   sym_set_int_param(env, "node_selection_rule", DEPTH_FIRST_SEARCH);
+   sym_set_int_param(env, "rs_lp_iter_limit", 2000000000);
    if (*solution_value < SYM_INFINITY/2) {
       sym_set_dbl_param(env, "upper_bound", *solution_value - offset + lpetol);
    }
 
    sym_solve(env);
-   if (env->warm_start) {
-      nodes = env->warm_start->stat.analyzed;
-   }
+   termcode = sym_get_status(env);
    status = "no solution";
    if (env->best_sol.has_sol &&
        sym_get_col_solution(env, sol) == FUNCTION_TERMINATED_NORMALLY) {
@@ -1303,7 +1359,8 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
    if (p->bc_index < 1) {
       PRINT(fp_data->verbosity, 0,
 	    ("feasibility pump: %sbranch and bound with %d of %d integers "
-	     "fixed", fix_val ? "general integers: " : "", fixed_cnt, int_cnt));
+	     "and %d continuous fixed", fix_val ? "general integers: " : "",
+	     fixed_cnt, int_cnt, fixed_c_cnt));
       if (rows_checked) {
 	 PRINT(fp_data->verbosity, 0, (", %d of %d rows left", free_m, m));
       }
@@ -1314,7 +1371,7 @@ static int fp_small_bab(lp_prob *p, FPdata *fp_data, const int *last_moved,
 		-value + p->mip->obj_offset : value + p->mip->obj_offset));
       }
       if (rows_checked) {
-	 PRINT(fp_data->verbosity, 0, (" (%d nodes, %.2f s)", nodes,
+	 PRINT(fp_data->verbosity, 0, (" (status %d, %.2f s)", termcode,
 				       wall_clock(NULL) - start_time));
       }
       PRINT(fp_data->verbosity, 0, ("\n"));
@@ -5779,6 +5836,61 @@ static char fj_check_solution(lp_prob *p, const double *x, double tol)
 
 /*===========================================================================*/
 
+/* With the integer variables fixed at their values in x, re-optimize the
+ * continuous variables for the objective, on a copy of the LP without the
+ * cuts. If the result passes fj_check_solution() with tolerance tol, copy it
+ * into x and return TRUE; otherwise leave x as it is. */
+
+static char polish_continuous(lp_prob *p, double *x, double tol)
+{
+   LPdata *lp_data = p->lp_data;
+   var_desc **vars = lp_data->vars;
+   const int n = lp_data->n, m = p->base.cutnum;
+   OsiSolverInterface *lp;
+   double *polished;
+   char done = FALSE;
+   int i, j, nrows;
+
+   if (n != p->mip->n || m <= 0 || m > lp_data->m){
+      return FALSE;
+   }
+   lp = lp_data->si->clone();
+   nrows = lp->getNumRows();
+   if (nrows > m){
+      int *del = (int *) malloc((nrows - m) * ISIZE);
+      for (i = m; i < nrows; i++){
+	 del[i - m] = i;
+      }
+      lp->deleteRows(nrows - m, del);
+      FREE(del);
+   }
+   for (j = 0; j < n; j++){
+      if (vars[j]->is_int){
+	 lp->setColBounds(j, x[j], x[j]);
+      }
+   }
+   lp->messageHandler()->setLogLevel(0);
+   lp->resolve();
+   if (lp->isProvenOptimal()){
+      polished = (double *) malloc(n * DSIZE);
+      memcpy(polished, lp->getColSolution(), n * DSIZE);
+      for (j = 0; j < n; j++){
+	 if (vars[j]->is_int){
+	    polished[j] = x[j];
+	 }
+      }
+      if (fj_check_solution(p, polished, tol)){
+	 memcpy(x, polished, n * DSIZE);
+	 done = TRUE;
+      }
+      FREE(polished);
+   }
+   delete lp;
+   return done;
+}
+
+/*===========================================================================*/
+
 int feasibility_jump(lp_prob *p, double *solution_value,
 		     double *better_solution)
 {
@@ -5791,7 +5903,7 @@ int feasibility_jump(lp_prob *p, double *solution_value,
    int i, j, found = FALSE, fj_found, has_continuous = FALSE;
    long long nnz = 0, effort = 0, max_effort, stall_limit;
    char *is_int;
-   double *init, *sol, *polished = NULL;
+   double *init, *sol;
    const double *lb, *ub, *obj, *rmatval, *rhs, *range;
    const double *x = lp_data->x;
    const int *rmatind, *rmatlen;
@@ -5859,39 +5971,7 @@ int feasibility_jump(lp_prob *p, double *solution_value,
 	    sol[j] = floor(sol[j] + 0.5);
 	 }
       }
-      if (has_continuous){
-	 /* Re-optimize the continuous variables with the integer ones fixed,
-	  * on a copy of the LP without the cuts */
-	 OsiSolverInterface *lp = si->clone();
-	 int nrows = lp->getNumRows();
-	 if (nrows > m){
-	    int *del = (int *) malloc((nrows - m) * ISIZE);
-	    for (i = m; i < nrows; i++){
-	       del[i - m] = i;
-	    }
-	    lp->deleteRows(nrows - m, del);
-	    FREE(del);
-	 }
-	 for (j = 0; j < n; j++){
-	    if (vars[j]->is_int){
-	       lp->setColBounds(j, sol[j], sol[j]);
-	    }
-	 }
-	 lp->messageHandler()->setLogLevel(0);
-	 lp->resolve();
-	 if (lp->isProvenOptimal()){
-	    polished = (double *) malloc(n * DSIZE);
-	    memcpy(polished, lp->getColSolution(), n * DSIZE);
-	    for (j = 0; j < n; j++){
-	       if (vars[j]->is_int){
-		  polished[j] = sol[j];
-	       }
-	    }
-	 }
-	 delete lp;
-      }
-      if (polished && fj_check_solution(p, polished, tol)){
-	 memcpy(sol, polished, n * DSIZE);
+      if (has_continuous && polish_continuous(p, sol, tol)){
 	 found = TRUE;
       }else if (fj_check_solution(p, sol, tol)){
 	 found = TRUE;
@@ -5916,7 +5996,6 @@ int feasibility_jump(lp_prob *p, double *solution_value,
    FREE(is_int);
    FREE(init);
    FREE(sol);
-   FREE(polished);
    p->comp_times.fj += used_time(&total_time);
    return found;
 }
