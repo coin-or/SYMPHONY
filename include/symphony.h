@@ -171,6 +171,7 @@
 #define DEPTH_FIRST_SEARCH    3
 #define BEST_FIRST_SEARCH     4
 #define DEPTH_FIRST_THEN_BEST_FIRST 5
+#define FEWEST_FRAC_THEN_BEST_FIRST 6
 
 /*-------------------------- diving_strategy --------------------------------*/
 #define BEST_ESTIMATE         0

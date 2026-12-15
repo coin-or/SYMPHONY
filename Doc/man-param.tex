@@ -480,8 +480,14 @@ makefile for more details.
 \mysindex{p}{\TP!node\_selection\_rule}
 The rule for selecting the next search tree node to be processed. This rule
 selects the one with lowest lower bound. Other possible values are: {\tt
-HIGHEST\_LP\_FIRST}\{1\}, {\tt BREADTH\_FIRST\_SEARCH}\{2\} and {\tt
-DEPTH\_FIRST\_SEARCH}\{3\}.
+HIGHEST\_LP\_FIRST}\{1\}, {\tt BREADTH\_FIRST\_SEARCH}\{2\}, {\tt
+DEPTH\_FIRST\_SEARCH}\{3\}, {\tt DEPTH\_FIRST\_THEN\_BEST\_FIRST}\{5\}
+(depth first until the first solution is found, then lowest lower bound
+first) and {\tt FEWEST\_FRAC\_THEN\_BEST\_FIRST}\{6\}. The last is Cbc's
+default rule before its first solution: below depth 5, the node whose
+parent's LP solution had the fewest fractional integer variables comes
+first; otherwise, and on ties, the deeper node. It switches to lowest lower
+bound first when the first solution is found or after 10000 nodes.
 
 \item[\ptt{load\_balance\_level}] -- integer (-1).] 
 \mysindex{p}{\TP!load\_balance\_level}

@@ -53,6 +53,13 @@ extern long random PROTO((void));
 #include "sym_cp.h"
 #endif
 
+/* FEWEST_FRAC_THEN_BEST_FIRST: the depth below which nodes are compared by
+   the number of fractional variables, and the number of nodes after which
+   the search is best first even without a solution (Cbc's breadthDepth_ and
+   its 10000 nodes in CbcCompareDefault) */
+#define FEWEST_FRAC_DEPTH 5
+#define FEWEST_FRAC_NODE_LIMIT 10000
+
 int c_count = 0;
 
 /*===========================================================================*/
@@ -422,6 +429,13 @@ int solve(tm_prob *tm)
 #pragma omp master
 	    if(tm->par.node_selection_rule == DEPTH_FIRST_THEN_BEST_FIRST &&
 	       tm->has_ub){
+	      change_node_selection_rule(tm, LOWEST_LP_FIRST);
+	    }
+	    /* Like Cbc's default rule, stop looking for a first solution
+	       this way after FEWEST_FRAC_NODE_LIMIT nodes, so that a search
+	       that finds none ends up best first */
+	    if(tm->par.node_selection_rule == FEWEST_FRAC_THEN_BEST_FIRST &&
+	       (tm->has_ub || tm->stat.analyzed >= FEWEST_FRAC_NODE_LIMIT)){
 	      change_node_selection_rule(tm, LOWEST_LP_FIRST);
 	    }
 
@@ -1342,6 +1356,23 @@ int node_compar(tm_prob *tm, int rule, bc_node *node0, bc_node *node1)
     case DEPTH_FIRST_SEARCH:
     case DEPTH_FIRST_THEN_BEST_FIRST:
       return(node1->bc_level > node0->bc_level ? 1:0);
+    case FEWEST_FRAC_THEN_BEST_FIRST:
+      /* Cbc's default rule before its first solution: below depth
+	 FEWEST_FRAC_DEPTH, the node whose parent's LP solution had fewer
+	 fractional integer variables; otherwise, and on ties, the deeper
+	 node; then the lower bound. */
+      if (node0->bc_level > FEWEST_FRAC_DEPTH &&
+	  node1->bc_level > FEWEST_FRAC_DEPTH){
+	 int f0 = node0->parent ? node0->parent->frac_cnt : 0;
+	 int f1 = node1->parent ? node1->parent->frac_cnt : 0;
+	 if (f0 != f1){
+	    return(f1 < f0 ? 1:0);
+	 }
+      }
+      if (node0->bc_level != node1->bc_level){
+	 return(node1->bc_level > node0->bc_level ? 1:0);
+      }
+      return(node1->lower_bound < node0->lower_bound ? 1:0);
    }
    return(0); /* fake return */
 }
