@@ -2203,6 +2203,15 @@ void install_new_ub(tm_prob *tm, double new_ub, int opt_thread_num,
    if (!changed_bound){
       return;
    }
+   /* Rules 5 and 6 search for a first solution. Switch to best first as
+      soon as there is one, not when the current dive ends: shall_we_dive()
+      compares the dive with the candidates at the top of the heap, which
+      should then be the best ones. With a solution at the root, the search
+      is then the same as with LOWEST_LP_FIRST. */
+   if (tm->par.node_selection_rule == DEPTH_FIRST_THEN_BEST_FIRST ||
+       tm->par.node_selection_rule == FEWEST_FRAC_THEN_BEST_FIRST){
+      change_node_selection_rule(tm, LOWEST_LP_FIRST);
+   }
 #ifdef SYM_COMPILE_IN_LP
    tm->opt_thread_num = opt_thread_num;
 #endif
