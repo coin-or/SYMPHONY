@@ -277,7 +277,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    tm_par->diving_strategy = BEST_ESTIMATE;
    tm_par->diving_k = 1;
    tm_par->diving_threshold = 0.05;
-   tm_par->node_selection_rule = LOWEST_LP_FIRST;
+   tm_par->node_selection_rule = FEWEST_FRAC_THEN_BEST_FIRST;
    tm_par->keep_description_of_pruned = DISCARD;
 
    tm_par->warm_start = FALSE;
