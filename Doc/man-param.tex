@@ -583,6 +583,21 @@ Setting this parameter will start the warm start routine using all the
 nodes above the level \ptt{warm\_start\_node\_level}\% of the 
 warm start tree depth. The rest of the tree will be trimmed
 
+\item[\ptt{warm\_start\_resolve\_leaves} -- boolean ({\tt FALSE}).]
+\mysindex{p}{\TP!warm\_start\_resolve\_leaves}
+After a change in the problem data, a warm start gives each leaf of the
+kept tree the bound $-\infty$ and finds its bound again only when it
+processes the leaf. With this parameter on, the warm start first solves
+the LP relaxation of each leaf again with the new data, from the leaf's
+stored basis. A leaf whose LP is infeasible is pruned, a leaf whose LP
+solution is integral gives a solution and is pruned, and every other leaf
+gets the LP value as its bound. Leaves whose bound is not below the value
+of the best solution are then not processed again, and the bound of a
+warm start that stops early (for example at \ptt{node\_limit}) is the
+bound of the old tree's leaves for the new data. The re-solve costs one LP
+for each leaf. It stops once \ptt{time\_limit} has passed, and its time
+and LP iterations are not counted in the solve's statistics.
+
 \item[\ptt{logging} -- integer ({\tt NO\_LOGGING}\{0\}).] 
 \mysindex{p}{\TP!logging}
 Whether or not to write out the state of the search tree and all other

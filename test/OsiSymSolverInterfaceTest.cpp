@@ -408,6 +408,94 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     }
   }
     
+  // A warm solve that continues a solve stopped at a node limit, with nothing changed, finds
+  // the optimum of a problem with an objective constant (the bound of the warm-start tree has
+  // no constant, and the warm solve took the constant off it again). The problem is also
+  // maximized (with the objective negated, which is the same problem inside SYMPHONY), and
+  // the constant is given through OsiObjOffset (minus the constant).
+  {
+    CoinRelFltEq eq6(1e-6);
+    std::string fn = mpsDir+"p0033.mps";
+    for (int constant = -1000; constant <= 1000; constant += 2000) {
+      for (int sense = 1; sense >= -1; sense -= 2) {
+        OsiSymSolverInterface m, cold;
+        OsiSymSolverInterface *si[2] = {&m, &cold};
+        for (int k = 0; k < 2; k++) {
+          si[k]->setSymParam(OsiSymVerbosity, -2);
+          si[k]->setSymParam("generate_cgl_cuts", 0);
+          si[k]->setSymParam("do_reduced_cost_fixing", 0);
+          si[k]->readMps(const_cast<char *>(fn.c_str()));
+          if (sense == -1) {
+            for (int j = 0; j < si[k]->getNumCols(); j++)
+              si[k]->setObjCoeff(j, -si[k]->getObjCoefficients()[j]);
+            si[k]->setObjSense(-1);
+          }
+          si[k]->setDblParam(OsiObjOffset, -constant);
+        }
+        m.setSymParam(OsiSymKeepWarmStart, 1);
+        m.setSymParam("node_limit", 20);
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(!m.isProvenOptimal(), {}, "symphony", "warm solve with a constant: first solve stops at the node limit");
+        m.setSymParam("node_limit", -1);
+        m.resolve();
+        cold.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(cold.isProvenOptimal() && eq6(cold.getObjValue(), sense*3089 + constant), {}, "symphony", "warm solve with a constant: cold solve");
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq6(m.getObjValue(), cold.getObjValue()), {}, "symphony", "warm solve with a constant: optimum");
+      }
+    }
+  }
+
+  // With warm_start_resolve_leaves, a warm solve first solves the LP of each leaf of the tree
+  // again with the changed data, and finds the optimum of the changed problem: after an
+  // objective change, with the cuts of the first solve in the tree, a change of the right-hand
+  // sides that tightens some rows and relaxes others, and a change of column bounds, each with
+  // and without trimming the tree, for a problem with an objective constant.
+  {
+    CoinRelFltEq eq6(1e-6);
+    std::string fn = mpsDir+"lseu.mps";
+    for (int change = 0; change < 3; change++) {
+      for (int trim = 0; trim <= 1; trim++) {
+        OsiSymSolverInterface m, cold;
+        OsiSymSolverInterface *si[2] = {&m, &cold};
+        for (int k = 0; k < 2; k++) {
+          si[k]->setSymParam(OsiSymVerbosity, -2);
+          si[k]->setSymParam("generate_cgl_cuts", change == 0 ? 1 : 0);
+          si[k]->setSymParam("do_reduced_cost_fixing", 0);
+          si[k]->readMps(const_cast<char *>(fn.c_str()));
+          si[k]->setDblParam(OsiObjOffset, -100);
+        }
+        m.setSymParam(OsiSymKeepWarmStart, 1);
+        m.setSymParam("warm_start_resolve_leaves", 1);
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq6(m.getObjValue(), 1220), {}, "symphony", "warm solve re-solving the leaves: first solve");
+        if (trim)
+          m.setSymParam("warm_start_node_ratio", 0.5);
+        for (int k = 0; k < 2; k++) {
+          if (change == 0) {
+            for (int j = 0; j < si[k]->getNumCols(); j += 3)
+              si[k]->setObjCoeff(j, 1.5 * si[k]->getObjCoefficients()[j] + 1);
+          } else if (change == 1) {
+            for (int i = 0; i < si[k]->getNumRows(); i++) {
+              double rhs = si[k]->getRightHandSide()[i];
+              char sense = si[k]->getRowSense()[i];
+              if (sense == 'L')
+                si[k]->setRowUpper(i, rhs + (i % 2 ? -2 : 3));
+              else if (sense == 'G')
+                si[k]->setRowLower(i, rhs - (i % 2 ? -2 : 3));
+            }
+          } else {
+            for (int j = 0; j < si[k]->getNumCols(); j += 5)
+              si[k]->setColUpper(j, 0);
+          }
+        }
+        m.resolve();
+        cold.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR((m.isProvenOptimal() && cold.isProvenOptimal() && eq6(m.getObjValue(), cold.getObjValue())) ||
+                                 (m.isProvenPrimalInfeasible() && cold.isProvenPrimalInfeasible()), {}, "symphony", "warm solve re-solving the leaves: optimum of the changed problem");
+      }
+    }
+  }
+
   // Test the objective value of a problem minimized and maximized, with and without
   // preprocessing; preprocessing fixes x to 1 and adds its objective to the constant, which
   // has to respect that the objective of a maximization problem is negated
@@ -454,6 +542,44 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
         }
       }
     }
+    }
+  }
+
+  // A warm solve after a change, with the warm-start tree trimmed and holding cuts, finds the
+  // optimum of the changed problem (sym_warm_solve() started over at the first change with
+  // stale cut data, and crashed). With two kinds of change (objective and column bounds),
+  // each starts from the tree the other left. The warm and cold solves may find different
+  // optimal solutions, whose integer variables are integral only within the integrality
+  // tolerance, so their values are compared with a relative tolerance of 1e-6.
+  {
+    CoinRelFltEq eq, eq6(1e-6);
+    std::string fn = mpsDir+"lseu.mps";
+    for (int changes = 1; changes <= 2; changes++) {
+      for (int byLevel = 0; byLevel <= 1; byLevel++) {
+        OsiSymSolverInterface m, cold;
+        m.setSymParam(OsiSymVerbosity, -2);
+        cold.setSymParam(OsiSymVerbosity, -2);
+        m.setSymParam(OsiSymKeepWarmStart, 1);
+        m.setSymParam("do_reduced_cost_fixing", 0);
+        m.readMps(const_cast<char *>(fn.c_str()));
+        cold.readMps(const_cast<char *>(fn.c_str()));
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq(m.getObjValue(), 1120), {}, "symphony", "trimmed warm solve: first solve");
+        m.setSymParam(byLevel ? "warm_start_node_level_ratio" : "warm_start_node_ratio", 0.5);
+        for (int j = 0; j < m.getNumCols(); j += 3) {
+          double c = 1.5 * m.getObjCoefficients()[j] + 1;
+          m.setObjCoeff(j, c);
+          cold.setObjCoeff(j, c);
+        }
+        if (changes == 2) {
+          m.setColUpper(1, 0);
+          cold.setColUpper(1, 0);
+        }
+        m.resolve();
+        cold.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR((m.isProvenOptimal() && cold.isProvenOptimal() && eq6(m.getObjValue(), cold.getObjValue())) ||
+                                 (m.isProvenPrimalInfeasible() && cold.isProvenPrimalInfeasible()), {}, "symphony", "trimmed warm solve: optimum of the changed problem");
+      }
     }
   }
 
