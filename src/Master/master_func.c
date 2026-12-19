@@ -38,6 +38,21 @@
 
 /*===========================================================================*/
 /*===========================================================================*/
+/* The objective constant of the next solve in the internal (minimization)
+ * sense: the problem's constant plus the part of the obj_offset parameter that
+ * sym_solve() has not added yet (see sym_solve_problem()). The tree manager's
+ * bound and the value of a solution (check_solution(), env->best_sol.objval)
+ * have no constant, but env->ub has it when a solve starts: sym_solve() takes
+ * the constant off again before it gives the bound to the tree manager. */
+
+double ws_obj_constant(sym_environment *env)
+{
+   return((env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
+	  (env->mip->obj_offset + env->obj_offset - env->obj_offset_added));
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
 
 int resolve_node(sym_environment *env, bc_node *node)
 {
@@ -1058,13 +1073,15 @@ static int ws_accept_stored_solution(sym_environment *env, bc_node *root)
    for (i = 0; i < root->sol_size; i++){
       colsol[root->sol_ind[i]] = root->sol[i];
    }
+   /* env->ub has the objective constant and sol.objval does not */
    if (check_solution(env, &sol, colsol) &&
-       (!env->has_ub || sol.objval < env->ub)){
+       (!env->has_ub || sol.objval + ws_obj_constant(env) < env->ub)){
       if (!env->has_ub){
          env->has_ub = TRUE;
          env->best_sol.has_sol = TRUE;
       }
-      env->ub = env->best_sol.objval = sol.objval;
+      env->best_sol.objval = sol.objval;
+      env->ub = sol.objval + ws_obj_constant(env);
       accept = TRUE;
    }
    FREE(colsol);
