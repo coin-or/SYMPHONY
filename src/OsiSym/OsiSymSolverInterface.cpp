@@ -1634,6 +1634,36 @@ int OsiSymSolverInterface::getIterationCount() const
 /*===========================================================================*/
 /*===========================================================================*/
 
+int OsiSymSolverInterface::getLpIterationCount() const
+{
+   int iterations = 0;
+   sym_get_lp_iteration_count(env_, &iterations);
+   return (iterations);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
+double OsiSymSolverInterface::getDualBound() const
+{
+   double bound = 0.0;
+   sym_get_dual_bound(env_, &bound);
+   return (bound);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
+double OsiSymSolverInterface::getSolveTime(bool wallClock) const
+{
+   double cpuTime = 0.0, wallTime = 0.0;
+   sym_get_solve_time(env_, &cpuTime, &wallTime);
+   return (wallClock ? wallTime : cpuTime);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
 std::vector<double*> OsiSymSolverInterface::getDualRays(int maxNumRays,
                                                   bool fullRay) const{
    throw CoinError("Error: Function not implemented",

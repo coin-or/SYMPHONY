@@ -371,6 +371,20 @@ public:
       /** Get the number of iterations it took to solve the problem (whatever
 	  ``iteration'' means to the solver). */
    virtual int getIterationCount() const;
+
+      /** Get the number of simplex iterations of the node LPs in the last
+	  solve (see sym_get_lp_iteration_count()). */
+   virtual int getLpIterationCount() const;
+
+      /** Get the bound on the objective that the last solve proved: a lower
+	  bound for minimization, an upper bound for maximization (see
+	  sym_get_dual_bound()). */
+   virtual double getDualBound() const;
+
+      /** Get the time the last solve took: its wall clock time, or, if
+	  wallClock is false, the CPU time of its branch and cut (see
+	  sym_get_solve_time()). */
+   virtual double getSolveTime(bool wallClock = true) const;
   
       /** Get as many dual rays as the solver can provide. In case of proven
           primal infeasibility there should be at least one.

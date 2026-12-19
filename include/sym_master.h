@@ -39,7 +39,15 @@ typedef struct SYM_ENVIRONMENT{
    int              dg_tid;
    params           par;         /* problem parameters */
    prob_times       comp_times;  /* keeps track of the computation times for
-				    the problem */
+				    the problem; bc_time has the times of the
+				    branch and cut of the last solve */
+   lp_stat_desc     lp_stat;     /* the LP statistics of the last solve */
+   double           dual_bound;  /* the bound on the objective that the last
+				    solve proved, in the internal
+				    (minimization) sense and with the constant
+				    (see sym_get_dual_bound()) */
+   double           solve_wall_time; /* the wall clock time of the last
+					solve */
    int              has_ub;
    double           ub;
    lp_sol           best_sol;
