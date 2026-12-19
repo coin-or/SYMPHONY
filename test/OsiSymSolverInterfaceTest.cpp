@@ -408,6 +408,43 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     }
   }
     
+  // A warm solve that continues a solve stopped at a node limit, with nothing changed, finds
+  // the optimum of a problem with an objective constant (the bound of the warm-start tree has
+  // no constant, and the warm solve took the constant off it again). The problem is also
+  // maximized (with the objective negated, which is the same problem inside SYMPHONY), and
+  // the constant is given through OsiObjOffset (minus the constant).
+  {
+    CoinRelFltEq eq6(1e-6);
+    std::string fn = mpsDir+"p0033.mps";
+    for (int constant = -1000; constant <= 1000; constant += 2000) {
+      for (int sense = 1; sense >= -1; sense -= 2) {
+        OsiSymSolverInterface m, cold;
+        OsiSymSolverInterface *si[2] = {&m, &cold};
+        for (int k = 0; k < 2; k++) {
+          si[k]->setSymParam(OsiSymVerbosity, -2);
+          si[k]->setSymParam("generate_cgl_cuts", 0);
+          si[k]->setSymParam("do_reduced_cost_fixing", 0);
+          si[k]->readMps(const_cast<char *>(fn.c_str()));
+          if (sense == -1) {
+            for (int j = 0; j < si[k]->getNumCols(); j++)
+              si[k]->setObjCoeff(j, -si[k]->getObjCoefficients()[j]);
+            si[k]->setObjSense(-1);
+          }
+          si[k]->setDblParam(OsiObjOffset, -constant);
+        }
+        m.setSymParam(OsiSymKeepWarmStart, 1);
+        m.setSymParam("node_limit", 20);
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(!m.isProvenOptimal(), {}, "symphony", "warm solve with a constant: first solve stops at the node limit");
+        m.setSymParam("node_limit", -1);
+        m.resolve();
+        cold.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(cold.isProvenOptimal() && eq6(cold.getObjValue(), sense*3089 + constant), {}, "symphony", "warm solve with a constant: cold solve");
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq6(m.getObjValue(), cold.getObjValue()), {}, "symphony", "warm solve with a constant: optimum");
+      }
+    }
+  }
+
   // Test the objective value of a problem minimized and maximized, with and without
   // preprocessing; preprocessing fixes x to 1 and adds its objective to the constant, which
   // has to respect that the objective of a maximization problem is negated
