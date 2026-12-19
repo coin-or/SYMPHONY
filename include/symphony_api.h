@@ -86,6 +86,10 @@ int sym_get_row_activity PROTO((sym_environment *env, double *rowact));
 int sym_get_obj_val PROTO((sym_environment *env, double *objval));
 int sym_get_primal_bound PROTO((sym_environment *env, double *ub));
 int sym_get_iteration_count PROTO((sym_environment *env, int *numnodes));
+int sym_get_lp_iteration_count PROTO((sym_environment *env, int *iterations));
+int sym_get_dual_bound PROTO((sym_environment *env, double *bound));
+int sym_get_solve_time PROTO((sym_environment *env, double *cpu_time,
+			      double *wall_time));
 
 int sym_set_obj_coeff PROTO((sym_environment *env, int index, double value));
 int sym_set_obj2_coeff PROTO((sym_environment *env, int index, double value));

@@ -443,6 +443,8 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
             m.branchAndBound();
             OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal(), {}, "symphony", "objective sense and preprocessing: optimal");
             OSIUNITTEST_ASSERT_ERROR(eq(m.getObjValue(), (sense == 1 ? 2.0 : 6.0) + constant), {}, "symphony", "objective sense and preprocessing: objective value");
+            // the bound the solve proved is the optimal value
+            OSIUNITTEST_ASSERT_ERROR(eq(m.getDualBound(), m.getObjValue()), {}, "symphony", "objective sense and preprocessing: dual bound");
             // the solution is one of the problem and has that value
             const double *x = m.getColSolution();
             double val = constant;
@@ -455,6 +457,56 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
       }
     }
     }
+  }
+
+  // The statistics of a solve stay valid after it (the tree manager is freed at its end):
+  // the bound that a search stopped early proved, with the constant and in the user's sense,
+  // and the LP iterations, of which a warm solve counts only its own
+  {
+    CoinRelFltEq eq;
+    std::string fn = mpsDir+"p0033.mps";
+    // p0033: the value of the LP relaxation is 2520.57, the optimum 3089
+    double bound[2][2];
+    for (int max = 0; max <= 1; max++) {
+      for (int constant = 0; constant <= 1; constant++) {
+        OsiSymSolverInterface m;
+        m.setSymParam(OsiSymVerbosity, -2);
+        m.readMps(const_cast<char *>(fn.c_str()));
+        if (max) {
+          // maximizing -c'x gives the same search
+          for (int j = 0; j < m.getNumCols(); j++)
+            m.setObjCoeff(j, -m.getObjCoefficients()[j]);
+          m.setObjSense(-1);
+        }
+        m.setDblParam(OsiObjOffset, -5.0 * constant);
+        // stop after the root, without cuts, so that the search is not done
+        m.setSymParam("node_limit", 1);
+        m.setSymParam("generate_cgl_cuts", 0);
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(!m.isProvenOptimal(), {}, "symphony", "dual bound: search stopped at the node limit");
+        OSIUNITTEST_ASSERT_ERROR(m.getLpIterationCount() > 0, {}, "symphony", "dual bound: LP iterations");
+        OSIUNITTEST_ASSERT_ERROR(m.getSolveTime() >= 0 && m.getSolveTime(false) >= 0, {}, "symphony", "dual bound: solve time");
+        bound[max][constant] = m.getDualBound();
+      }
+    }
+    OSIUNITTEST_ASSERT_ERROR(bound[0][0] > 2520.5 && bound[0][0] < 3089 + 1e-6, {}, "symphony", "dual bound: between the LP bound and the optimum");
+    OSIUNITTEST_ASSERT_ERROR(eq(bound[0][1], bound[0][0] + 5), {}, "symphony", "dual bound: with the constant");
+    OSIUNITTEST_ASSERT_ERROR(eq(bound[1][0], -bound[0][0]), {}, "symphony", "dual bound: maximization");
+    OSIUNITTEST_ASSERT_ERROR(eq(bound[1][1], -bound[0][0] + 5), {}, "symphony", "dual bound: maximization with the constant");
+
+    OsiSymSolverInterface m;
+    m.setSymParam(OsiSymVerbosity, -2);
+    m.setSymParam(OsiSymKeepWarmStart, 1);
+    m.readMps(const_cast<char *>(fn.c_str()));
+    m.branchAndBound();
+    OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq(m.getObjValue(), 3089), {}, "symphony", "warm solve statistics: optimum");
+    OSIUNITTEST_ASSERT_ERROR(eq(m.getDualBound(), 3089), {}, "symphony", "warm solve statistics: dual bound");
+    OSIUNITTEST_ASSERT_ERROR(m.getLpIterationCount() > 0, {}, "symphony", "warm solve statistics: LP iterations");
+    // the tree is complete, so a warm solve of the same problem has no node to solve
+    m.resolve();
+    OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq(m.getObjValue(), 3089), {}, "symphony", "warm solve statistics: optimum of the warm solve");
+    OSIUNITTEST_ASSERT_ERROR(eq(m.getDualBound(), 3089), {}, "symphony", "warm solve statistics: dual bound of the warm solve");
+    OSIUNITTEST_ASSERT_ERROR(m.getLpIterationCount() == 0, {}, "symphony", "warm solve statistics: LP iterations of the warm solve");
   }
 
   // Do common solverInterface testing by calling the base class testing method.

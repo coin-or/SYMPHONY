@@ -220,6 +220,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    env->ub = 0;
    env->has_ub = FALSE;
    env->lb = -SYM_INFINITY;
+   env->dual_bound = -SYM_INFINITY;
    env->termcode = TM_NO_PROBLEM;
    env->par.verbosity = 0;
    env->par.random_seed = 17;
@@ -866,6 +867,16 @@ static int sym_solve_problem(sym_environment *env);
 
 SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
 {
+   double start_time = sym_wall_clock(NULL);
+
+   /* The statistics of this solve (see sym_get_lp_iteration_count(),
+      sym_get_solve_time() and sym_get_dual_bound()). sym_solve_problem()
+      sets them from the tree manager, which it frees at the end. The bound
+      is in the internal (minimization) sense, with the constant. */
+   memset(&env->lp_stat, 0, sizeof(lp_stat_desc));
+   memset(&env->comp_times.bc_time, 0, sizeof(node_times));
+   env->dual_bound = -SYM_INFINITY;
+
    int termcode = sym_solve_problem(env);
 
 #ifdef SYM_USE_PAPILO
@@ -874,6 +885,24 @@ SYMPHONYLIB_EXPORT int sym_solve(sym_environment *env)
       sym_papilo_postsolve(env);
    }
 #endif
+
+   if (termcode == TM_OPTIMAL_SOLUTION_FOUND){
+      /* also when preprocessing solved the problem */
+      double objval;
+      sym_get_obj_val(env, &objval);
+      env->dual_bound =
+	 env->mip && env->mip->obj_sense == SYM_MAXIMIZE ? -objval : objval;
+   }else if (termcode == TM_NO_SOLUTION && !env->no_sol_below_ub){
+      env->dual_bound = SYM_INFINITY; /* infeasible */
+   }else if (termcode == TM_UNBOUNDED){
+      env->dual_bound = -SYM_INFINITY;
+   }
+   if (env->dual_bound <= -SYM_INFINITY){
+      env->dual_bound = -SYM_INFINITY;
+   }else if (env->dual_bound >= SYM_INFINITY){
+      env->dual_bound = SYM_INFINITY;
+   }
+   env->solve_wall_time = sym_wall_clock(NULL) - start_time;
 
    return(termcode);
 }
@@ -1813,6 +1842,16 @@ static int sym_solve_problem(sym_environment *env)
 
 #ifdef SYM_COMPILE_IN_TM
    if (tm->lb > env->lb) env->lb = tm->lb;
+   /* Keep the statistics and the bound of the search: the tree manager is
+      freed at the end of the solve */
+   env->lp_stat = tm->lp_stat;
+   env->comp_times.bc_time = tm->comp_times;
+   if (env->lb > -SYM_INFINITY && env->lb < SYM_INFINITY){
+      env->dual_bound = env->lb +
+	 (tm->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*tm->obj_offset;
+   }else{
+      env->dual_bound = env->lb;
+   }
    if(env->par.verbosity >=0 ) {
       print_statistics(&(tm->comp_times), &(tm->stat), 
 		       &(tm->lp_stat),
@@ -3911,6 +3950,59 @@ SYMPHONYLIB_EXPORT int sym_get_iteration_count(sym_environment *env,
    }
    
    *numnodes = env->warm_start->stat.analyzed;  
+
+   return (FUNCTION_TERMINATED_NORMALLY);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
+/* The number of simplex iterations of the last solve's node LPs (not those
+   of strong branching or the primal heuristics). A warm solve counts only
+   its own iterations. */
+SYMPHONYLIB_EXPORT int sym_get_lp_iteration_count(sym_environment *env,
+						  int *iterations)
+{
+   *iterations = env->lp_stat.lp_iter_num;
+
+   return (FUNCTION_TERMINATED_NORMALLY);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
+/* The bound on the objective that the last solve proved: a lower bound for
+   a minimization problem, an upper bound for a maximization problem, with
+   the problem's constant, as sym_get_obj_val() gives the objective. It is
+   the optimal value if the solve was optimal, infinity (minus infinity for
+   maximization) if the problem was found infeasible, and minus infinity
+   (infinity) if nothing is known. */
+SYMPHONYLIB_EXPORT int sym_get_dual_bound(sym_environment *env, double *bound)
+{
+   *bound = env->mip && env->mip->obj_sense == SYM_MAXIMIZE ?
+      -env->dual_bound : env->dual_bound;
+
+   return (FUNCTION_TERMINATED_NORMALLY);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
+/* The time the last solve took: the CPU time of the branch and cut (the sum
+   of the times the statistics list under LP/CG and cut pool timing) and the
+   wall clock time of the whole solve. Either pointer may be NULL. */
+SYMPHONYLIB_EXPORT int sym_get_solve_time(sym_environment *env,
+					  double *cpu_time, double *wall_time)
+{
+   if (cpu_time){
+      node_times *tim = &(env->comp_times.bc_time);
+      *cpu_time = tim->communication + tim->lp + tim->lp_setup +
+	 tim->separation + tim->fixing + tim->pricing + tim->strong_branching +
+	 tim->cut_pool + tim->primal_heur;
+   }
+   if (wall_time){
+      *wall_time = env->solve_wall_time;
+   }
 
    return (FUNCTION_TERMINATED_NORMALLY);
 }
