@@ -151,6 +151,9 @@ int process_own_messages_u PROTO((sym_environment *env, int msgtag));
 /*===========================================================================*/
 
 double ws_obj_constant PROTO((sym_environment *env));
+int ws_improves_incumbent PROTO((sym_environment *env, double objval));
+int ws_resolve_leaves PROTO((sym_environment *env, bc_node *root,
+			     double deadline));
 int resolve_node PROTO((sym_environment *env, bc_node * node));
 void ws_free_bound_changes PROTO((bc_node *root));
 int update_tree_bound PROTO((sym_environment *env, bc_node *root, int *cut_num, 

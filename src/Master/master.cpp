@@ -285,6 +285,7 @@ SYMPHONYLIB_EXPORT int sym_set_defaults(sym_environment *env)
    tm_par->warm_start_node_limit = MAXINT;      
    tm_par->warm_start_node_level_ratio = 0.0; 
    tm_par->warm_start_node_level = MAXINT;
+   tm_par->warm_start_resolve_leaves = FALSE;
 
    tm_par->logging = NO_LOGGING;
    tm_par->logging_interval = 1800;
@@ -2173,6 +2174,23 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
 	    return(FUNCTION_TERMINATED_ABNORMALLY); 
 	 }
       }
+   }
+
+   /* With the warm_start_resolve_leaves parameter, solve the LP of each leaf
+      of the tree again with the changed data, so that each has a valid bound
+      or is pruned; the tree manager then skips the leaves whose bound is not
+      below the incumbent's value. This is done after the tree is updated for
+      all the changes: the branching decisions fit the new column bounds and
+      the cuts have their new indices by then. The re-solve stops once the
+      time limit has passed (the solve's own time limit starts after it), and
+      its time and LP iterations are not in the solve's statistics. A tree
+      that is only its root gains nothing. */
+   if (env->mip->change_num && env->par.tm_par.warm_start_resolve_leaves &&
+       env->warm_start->rootnode &&
+       env->warm_start->rootnode->bobj.child_num > 0){
+      double deadline = env->par.tm_par.time_limit >= 0 ?
+	 sym_wall_clock(NULL) + env->par.tm_par.time_limit : -1.0;
+      ws_resolve_leaves(env, env->warm_start->rootnode, deadline);
    }
 
    /* Uncommented for now! */
@@ -5779,6 +5797,11 @@ SYMPHONYLIB_EXPORT int sym_get_int_param(sym_environment *env, const char *key,
       *value = tm_par->warm_start;
       return(0);
    }
+   else if (strcmp(key, "warm_start_resolve_leaves") == 0 ||
+	    strcmp(key, "TM_warm_start_resolve_leaves") == 0){
+      *value = tm_par->warm_start_resolve_leaves;
+      return(0);
+   }
    else if (strcmp(key, "vbc_emulation") == 0 ||
 	    strcmp(key, "TM_vbc_emulation") == 0){
       *value = tm_par->vbc_emulation;
@@ -7718,6 +7741,11 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    else if (strcmp(key, "warm_start_node_limit") == 0 ||
 	    strcmp(key, "TM_warm_start_node_limit") == 0){
       READ_INT_PAR(tm_par->warm_start_node_limit);
+      return(0);
+   }
+   else if (strcmp(key, "warm_start_resolve_leaves") == 0 ||
+	    strcmp(key, "TM_warm_start_resolve_leaves") == 0){
+      READ_INT_PAR(tm_par->warm_start_resolve_leaves);
       return(0);
    }
    else if (strcmp(key, "warm_start_node_level") == 0 ||

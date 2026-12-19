@@ -53,6 +53,56 @@ double ws_obj_constant(sym_environment *env)
 
 /*===========================================================================*/
 /*===========================================================================*/
+/* Whether a solution of value objval (internal sense, without the constant)
+ * is better than the incumbent of a warm solve: env->ub, and env->best_sol,
+ * which a solution from the solution pool sets without env->ub (see
+ * sym_warm_solve()). */
+
+int ws_improves_incumbent(sym_environment *env, double objval)
+{
+   return((!env->has_ub || objval + ws_obj_constant(env) < env->ub) &&
+	  (!env->best_sol.has_sol || objval < env->best_sol.objval));
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+/* Solve the LP of each open leaf of root's subtree again with the changed
+ * data (the warm_start_resolve_leaves parameter, see sym_warm_solve()) until
+ * the deadline (wall-clock time; none if negative). The leaf then has a
+ * valid bound, or it is pruned. Returns FALSE once the deadline has passed:
+ * the leaves not solved yet keep the bound -infinity. */
+
+int ws_resolve_leaves(sym_environment *env, bc_node *root, double deadline)
+{
+   int i;
+
+   if (!root){
+      return(TRUE);
+   }
+   if (root->bobj.child_num > 0){
+      for (i = 0; i < root->bobj.child_num; i++){
+	 if (!ws_resolve_leaves(env, root->children[i], deadline)){
+	    return(FALSE);
+	 }
+      }
+      return(TRUE);
+   }
+   if (root->node_status != NODE_STATUS__WARM_STARTED){
+      return(TRUE);
+   }
+   if (deadline >= 0 && sym_wall_clock(NULL) > deadline){
+      return(FALSE);
+   }
+   resolve_node(env, root);
+   return(TRUE);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+/* Solve the LP of a leaf of the warm-start tree with the current data: the
+ * root description with its branching decisions and cuts, from its stored
+ * basis. Only ws_resolve_leaves() calls it, after sym_warm_solve() has
+ * updated the tree for all the changes. */
 
 int resolve_node(sym_environment *env, bc_node *node)
 {
@@ -68,7 +118,8 @@ int resolve_node(sym_environment *env, bc_node *node)
    int return_value, iterd = 0;
    double *matval = 0, colsol;
    int i, j = 0, cnt = 0, *xind = 0;
-   double *xval = 0, *rhs = 0, lpetol = 9.9999999999999995e-07;
+   double *xval = 0, *rhs = 0, *range = 0, lpetol = 9.9999999999999995e-07;
+   int rcnt = 0;
    char *sense = 0;
    cut_data *cut;
 
@@ -364,64 +415,81 @@ int resolve_node(sym_environment *env, bc_node *node)
    }
    bpath=bpath-level;
    /*------------------------------------------------------------------------*\
-    * Add cuts here 
-    * FIXME! ASSUMING ALL THE CUTS ARE EXPLICIT ROW!
+    * Add cuts here (only explicit rows)
    \*----------------------------------------------------------------------- */
    desc = new_desc;
 
    if (desc->cutind.size > 0){
-      lp_data->tmp.c = (char*) calloc(lp_data->m, CSIZE);
-      lp_data->tmp.d = (double*) calloc(lp_data->m, DSIZE);
       size = desc->cutind.size;
+      /* add_rows() uses 3*size entries of tmp.d */
+      lp_data->tmp.c = (char*) calloc(MAX(lp_data->m, size), CSIZE);
+      lp_data->tmp.d = (double*) calloc(MAX(lp_data->m, 3*size), DSIZE);
       sense  = (char*) malloc(size*CSIZE);
       rhs = (double*) malloc(size*DSIZE);
+      range = (double*) malloc(size*DSIZE);
       matbeg = (int *) calloc(size + 1, ISIZE);
-      matbeg[0] = 0;
 
-      for (i = 0; i<env->warm_start->cut_num; i++){
-	 for(j=0; j<desc->cutind.size; j++){
-	    if (i == desc->cutind.list[j]){
-	       cut = env->warm_start->cuts[i];
-	       nzcnt = ((int *) (cut->coef))[0];
-               total_nzcnt += nzcnt;
-               sense[j] = cut->sense;
-	       rhs[j] = cut->rhs;
-	       matbeg[j+1] = matbeg[j] + nzcnt;
-	    }
+      /* A cut is an explicit row: its number of nonzeros (in the space of a
+	 double), the values, then the indices (see lp_genfunc.c). A cut
+	 that is not there is left out: the LP is then a relaxation of the
+	 node's LP, which still gives a valid bound, and the basis does not
+	 fit it. */
+      for (j = 0; j < size; j++){
+	 i = desc->cutind.list[j];
+	 if (i < 0 || i >= env->warm_start->cut_num ||
+	     !(cut = env->warm_start->cuts[i]) || cut->type != EXPLICIT_ROW){
+	    continue;
 	 }
+	 total_nzcnt += ((int *) (cut->coef))[0];
       }
 
       matind = (int *) malloc(total_nzcnt*ISIZE);
       matval = (double *) malloc(total_nzcnt*DSIZE);
 
-      for (i = 0; i<env->warm_start->cut_num; i++){
-	 for(j=0; j<desc->cutind.size; j++){
-	    if (i == desc->cutind.list[j]){
-	       cut = env->warm_start->cuts[i];
-	       nzcnt = matbeg[j+1] - matbeg[j];
-	       memcpy(matind + matbeg[j], (int *) (cut->coef + ISIZE), 
-		      ISIZE * nzcnt);
-	       memcpy(matval + matbeg[j], 
-		      (double *) (cut->coef + (1 + nzcnt) * ISIZE), 
-		      DSIZE * nzcnt);
-	    }
+      for (rcnt = 0, j = 0; j < size; j++){
+	 i = desc->cutind.list[j];
+	 if (i < 0 || i >= env->warm_start->cut_num ||
+	     !(cut = env->warm_start->cuts[i]) || cut->type != EXPLICIT_ROW){
+	    continue;
+	 }
+	 nzcnt = ((int *) (cut->coef))[0];
+	 memcpy(matval + matbeg[rcnt], cut->coef + DSIZE, DSIZE * nzcnt);
+	 memcpy(matind + matbeg[rcnt], cut->coef + (nzcnt + 1)*DSIZE,
+		ISIZE * nzcnt);
+	 sense[rcnt] = cut->sense;
+	 rhs[rcnt] = cut->rhs;
+	 range[rcnt] = cut->range;
+	 matbeg[rcnt+1] = matbeg[rcnt] + nzcnt;
+	 rcnt++;
+      }
+      add_rows(lp_data, rcnt, total_nzcnt, rhs, sense, matbeg, matind, matval);
+      /* add_rows() has already increased lp_data->m by rcnt (see
+	 add_row_set()) */
+      for (j = 0; j < rcnt; j++){
+	 if (sense[j] == 'R'){
+	    change_range(lp_data, lp_data->m - rcnt + j, range[j]);
 	 }
       }
-      add_rows(lp_data, size, total_nzcnt, rhs, sense, matbeg, matind, matval);
    }
 
    /*----------------------------------------------------------------------- */
    /* Load The Basis */
    /*----------------------------------------------------------------------- */
 
-   if (desc->basis.basis_exists == TRUE){
-      int *rstat, *cstat;
+   /* (A basis that does not fit the LP is not loaded: Clp then starts from
+      the slack basis.) */
+   if (desc->basis.basis_exists == TRUE &&
+       desc->basis.basevars.size + desc->basis.extravars.size == lp_data->n &&
+       desc->basis.baserows.size + desc->basis.extrarows.size == lp_data->m){
+      /* The statuses of the base and the extra parts, one after the other,
+	 when both have some (the rows do when the node has cuts) */
+      int *rstat, *cstat, *cstat_buf = NULL, *rstat_buf = NULL;
       if (desc->basis.extravars.size == 0){
 	 cstat = desc->basis.basevars.stat;
       }else if (desc->basis.basevars.size == 0){
 	 cstat = desc->basis.extravars.stat;
       }else{ /* neither is zero */
-	 cstat = lp_data->tmp.i1; /* n */
+	 cstat = cstat_buf = (int *) malloc(lp_data->n*ISIZE);
 	 memcpy(cstat,
 		desc->basis.basevars.stat, desc->basis.basevars.size *ISIZE);
 	 memcpy(cstat + desc->basis.basevars.size,
@@ -432,13 +500,15 @@ int resolve_node(sym_environment *env, bc_node *node)
       }else if (desc->basis.baserows.size == 0){
 	 rstat = desc->basis.extrarows.stat;
       }else{ /* neither is zero */
-	 rstat = lp_data->tmp.i2; /* m */
+	 rstat = rstat_buf = (int *) malloc(lp_data->m*ISIZE);
 	 memcpy(rstat,
 		desc->basis.baserows.stat, desc->basis.baserows.size *ISIZE);
 	 memcpy(rstat + desc->basis.baserows.size,
 		desc->basis.extrarows.stat, desc->basis.extrarows.size *ISIZE);
       }
       load_basis(lp_data, cstat, rstat);
+      FREE(cstat_buf);
+      FREE(rstat_buf);
    }
 
    size_lp_arrays(lp_data, FALSE, TRUE, lp_data->m, lp_data->n, nzcnt);
@@ -447,9 +517,15 @@ int resolve_node(sym_environment *env, bc_node *node)
    FREE(lp_data->slacks);
    
    return_value = dual_simplex(lp_data, &iterd);
-   
-   if(return_value == LP_D_UNBOUNDED || return_value == LP_ABANDONED || 
-      return_value == LP_D_INFEASIBLE){
+
+   /* Only an infeasible LP (LP_D_UNBOUNDED: the dual is unbounded) prunes the
+      node, and only an optimal one gives its bound and may give a solution.
+      The other results say nothing about the node: the LP is unbounded
+      (LP_D_INFEASIBLE), or Clp stopped early or gave up, and the node keeps
+      the bound -infinity it has without the re-solve. (No objective limit is
+      set, and a solution at the iteration limit need not be feasible.) */
+   node->lower_bound = -MAXDOUBLE;
+   if (return_value == LP_D_UNBOUNDED){
       node->feasibility_status = INFEASIBLE_PRUNED;
       node->node_status = NODE_STATUS__PRUNED;
 #ifdef SENSITIVITY_ANALYSIS
@@ -460,12 +536,8 @@ int resolve_node(sym_environment *env, bc_node *node)
 	 memcpy(node->rays, lp_data->raysol, lp_data->m*DSIZE);
       }
 #endif
-   }
-
-   if(return_value == LP_OPTIMAL || return_value == LP_D_OBJLIM || 
-      return_value == LP_D_ITLIM){
-      //lp_data->x = (double *)malloc(DSIZE*lp_data->n);
-      get_x(lp_data);
+   }else if (return_value == LP_OPTIMAL){
+      node->lower_bound = lp_data->objval;
       for(i = lp_data->n-1; i>=0; i--){
 	 colsol = lp_data->x[i];
 	 if(env->mip->is_int[i]){
@@ -476,6 +548,10 @@ int resolve_node(sym_environment *env, bc_node *node)
 	 }
       }
       if(i<0){
+	 /* The LP solution is a solution of the problem (the node's cuts are
+	    valid for it), and none in the node is better: the node is done.
+	    It keeps the solution, which a later warm solve checks again (see
+	    check_better_solution()). */
 	 node->node_status = NODE_STATUS__PRUNED;
 	 node->feasibility_status = FEASIBLE_PRUNED;
 
@@ -493,12 +569,9 @@ int resolve_node(sym_environment *env, bc_node *node)
 	 }
 	 node->sol_size = cnt;
 
-	 if((best_sol->has_sol && 
-	     lp_data->objval < best_sol->objval)||
-	    !best_sol->has_sol){
+	 if (ws_improves_incumbent(env, lp_data->objval)){
 	    
             best_sol->has_sol = TRUE;
-            env->has_ub = TRUE;
 
             double gran_round = floor(env->par.lp_par.granularity + 0.5);
             if (env->par.lp_par.granularity > lp_data->lpetol &&
@@ -512,7 +585,8 @@ int resolve_node(sym_environment *env, bc_node *node)
             }else{
                best_sol->objval = lp_data->objval;
             }
-            env->ub = best_sol->objval;
+	    /* env->ub has the objective constant (see ws_obj_constant()) */
+            env->ub = best_sol->objval + ws_obj_constant(env);
             env->has_ub = TRUE;
 	    
 	    FREE(best_sol->xind);
@@ -526,11 +600,6 @@ int resolve_node(sym_environment *env, bc_node *node)
 	    best_sol->xlevel = node->bc_level;
 	    best_sol->xindex = node->bc_index;
 	    best_sol->lpetol = lpetol;
-	 }else{
-	    node->sol_size = 0;
-	    FREE(node->sol_ind);
-	    FREE(node->sol);
-	    node->node_status = NODE_STATUS__CANDIDATE;
 	 }
       }
 #ifdef SENSITIVITY_ANALYSIS
@@ -551,6 +620,7 @@ int resolve_node(sym_environment *env, bc_node *node)
    FREE(bpath);
    FREE(sense);
    FREE(rhs);
+   FREE(range);
    FREE(matind);
    FREE(matbeg);
    FREE(matval);
@@ -578,7 +648,6 @@ int resolve_node(sym_environment *env, bc_node *node)
 	 FREE(n->desc);
       FREE(desc);
    }
-   node->lower_bound = lp_data->objval;
    FREE(lp_data->rows);
    free_lp_arrays(lp_data);
    close_lp_solver(lp_data);  
@@ -1075,7 +1144,7 @@ static int ws_accept_stored_solution(sym_environment *env, bc_node *root)
    }
    /* env->ub has the objective constant and sol.objval does not */
    if (check_solution(env, &sol, colsol) &&
-       (!env->has_ub || sol.objval + ws_obj_constant(env) < env->ub)){
+       ws_improves_incumbent(env, sol.objval)){
       if (!env->has_ub){
          env->has_ub = TRUE;
          env->best_sol.has_sol = TRUE;

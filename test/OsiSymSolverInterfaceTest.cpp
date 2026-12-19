@@ -445,6 +445,57 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     }
   }
 
+  // With warm_start_resolve_leaves, a warm solve first solves the LP of each leaf of the tree
+  // again with the changed data, and finds the optimum of the changed problem: after an
+  // objective change, with the cuts of the first solve in the tree, a change of the right-hand
+  // sides that tightens some rows and relaxes others, and a change of column bounds, each with
+  // and without trimming the tree, for a problem with an objective constant.
+  {
+    CoinRelFltEq eq6(1e-6);
+    std::string fn = mpsDir+"lseu.mps";
+    for (int change = 0; change < 3; change++) {
+      for (int trim = 0; trim <= 1; trim++) {
+        OsiSymSolverInterface m, cold;
+        OsiSymSolverInterface *si[2] = {&m, &cold};
+        for (int k = 0; k < 2; k++) {
+          si[k]->setSymParam(OsiSymVerbosity, -2);
+          si[k]->setSymParam("generate_cgl_cuts", change == 0 ? 1 : 0);
+          si[k]->setSymParam("do_reduced_cost_fixing", 0);
+          si[k]->readMps(const_cast<char *>(fn.c_str()));
+          si[k]->setDblParam(OsiObjOffset, -100);
+        }
+        m.setSymParam(OsiSymKeepWarmStart, 1);
+        m.setSymParam("warm_start_resolve_leaves", 1);
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq6(m.getObjValue(), 1220), {}, "symphony", "warm solve re-solving the leaves: first solve");
+        if (trim)
+          m.setSymParam("warm_start_node_ratio", 0.5);
+        for (int k = 0; k < 2; k++) {
+          if (change == 0) {
+            for (int j = 0; j < si[k]->getNumCols(); j += 3)
+              si[k]->setObjCoeff(j, 1.5 * si[k]->getObjCoefficients()[j] + 1);
+          } else if (change == 1) {
+            for (int i = 0; i < si[k]->getNumRows(); i++) {
+              double rhs = si[k]->getRightHandSide()[i];
+              char sense = si[k]->getRowSense()[i];
+              if (sense == 'L')
+                si[k]->setRowUpper(i, rhs + (i % 2 ? -2 : 3));
+              else if (sense == 'G')
+                si[k]->setRowLower(i, rhs - (i % 2 ? -2 : 3));
+            }
+          } else {
+            for (int j = 0; j < si[k]->getNumCols(); j += 5)
+              si[k]->setColUpper(j, 0);
+          }
+        }
+        m.resolve();
+        cold.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR((m.isProvenOptimal() && cold.isProvenOptimal() && eq6(m.getObjValue(), cold.getObjValue())) ||
+                                 (m.isProvenPrimalInfeasible() && cold.isProvenPrimalInfeasible()), {}, "symphony", "warm solve re-solving the leaves: optimum of the changed problem");
+      }
+    }
+  }
+
   // Test the objective value of a problem minimized and maximized, with and without
   // preprocessing; preprocessing fixes x to 1 and adds its objective to the constant, which
   // has to respect that the objective of a maximization problem is negated
