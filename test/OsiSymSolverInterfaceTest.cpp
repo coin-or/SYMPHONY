@@ -457,6 +457,44 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     }
   }
 
+  // A warm solve after a change, with the warm-start tree trimmed and holding cuts, finds the
+  // optimum of the changed problem (sym_warm_solve() started over at the first change with
+  // stale cut data, and crashed). With two kinds of change (objective and column bounds),
+  // each starts from the tree the other left. The warm and cold solves may find different
+  // optimal solutions, whose integer variables are integral only within the integrality
+  // tolerance, so their values are compared with a relative tolerance of 1e-6.
+  {
+    CoinRelFltEq eq, eq6(1e-6);
+    std::string fn = mpsDir+"lseu.mps";
+    for (int changes = 1; changes <= 2; changes++) {
+      for (int byLevel = 0; byLevel <= 1; byLevel++) {
+        OsiSymSolverInterface m, cold;
+        m.setSymParam(OsiSymVerbosity, -2);
+        cold.setSymParam(OsiSymVerbosity, -2);
+        m.setSymParam(OsiSymKeepWarmStart, 1);
+        m.setSymParam("do_reduced_cost_fixing", 0);
+        m.readMps(const_cast<char *>(fn.c_str()));
+        cold.readMps(const_cast<char *>(fn.c_str()));
+        m.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq(m.getObjValue(), 1120), {}, "symphony", "trimmed warm solve: first solve");
+        m.setSymParam(byLevel ? "warm_start_node_level_ratio" : "warm_start_node_ratio", 0.5);
+        for (int j = 0; j < m.getNumCols(); j += 3) {
+          double c = 1.5 * m.getObjCoefficients()[j] + 1;
+          m.setObjCoeff(j, c);
+          cold.setObjCoeff(j, c);
+        }
+        if (changes == 2) {
+          m.setColUpper(1, 0);
+          cold.setColUpper(1, 0);
+        }
+        m.resolve();
+        cold.branchAndBound();
+        OSIUNITTEST_ASSERT_ERROR((m.isProvenOptimal() && cold.isProvenOptimal() && eq6(m.getObjValue(), cold.getObjValue())) ||
+                                 (m.isProvenPrimalInfeasible() && cold.isProvenPrimalInfeasible()), {}, "symphony", "trimmed warm solve: optimum of the changed problem");
+      }
+    }
+  }
+
   // Do common solverInterface testing by calling the base class testing method.
   {
      OsiSymSolverInterface m;
