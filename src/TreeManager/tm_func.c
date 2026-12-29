@@ -4069,8 +4069,9 @@ int find_tree_lb(tm_prob *tm)
       }
 #endif
    } else {
-      /* there are no more nodes left. */
-      lb = tm->ub;
+      /* there are no more nodes left. Without an upper bound, tm->ub is
+	 infinite: report 0 for an infeasible problem. */
+      lb = tm->has_ub ? tm->ub : 0;
    }
    /*
    if (lb >= MAXDOUBLE / 2){ 
