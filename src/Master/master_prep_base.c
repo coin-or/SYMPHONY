@@ -507,8 +507,10 @@ int prep_basic(PREPdesc *P)
    if (!PREP_QUIT(termcode) && new_changes_cnt + stats->coeffs_changed + mip_inf->fixed_var_num > 0){
       termcode = prep_cleanup_desc(P);
       if(termcode == PREP_SOLVED && P->has_ub){
+	 /* with a tolerance: the known solution can be this one, with its value
+	    summed up in another order */
 	 if(P->ub < ((P->mip->obj_sense == SYM_MAXIMIZE) ? -(P->mip->obj_offset) : 
-		     P->mip->obj_offset)){
+		     P->mip->obj_offset) - 1e-9*MAX(1.0, fabs(P->ub))){
 	    //printf("PI-3\n");
 	    termcode = PREP_INFEAS; 
 	 }
