@@ -3412,6 +3412,13 @@ int read_node(tm_prob *tm, bc_node *node, FILE *f, int **children)
     case NODE_STATUS__ROOT:
       tm->rootnode = node;
       break;
+    case NODE_STATUS__TIME_LIMIT:
+    case NODE_STATUS__ITERATION_LIMIT:
+      /* The last solve stopped while it processed this node, so it has to be
+	 processed again */
+      node->node_status = NODE_STATUS__WARM_STARTED;
+      insert_new_node(tm, node);
+      break;
     case NODE_STATUS__WARM_STARTED:
     case NODE_STATUS__CANDIDATE:
       insert_new_node(tm, node);
