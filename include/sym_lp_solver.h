@@ -205,7 +205,7 @@ typedef struct LPDATA{
    double    *dualsol;     /* maxm */ /* BB */
 #ifdef SENSITIVITY_ANALYSIS
    //Anahita
-   double    *raysol;
+   double    *raysol;      /* maxm */ /* set by get_dual_ray() */
    double    intcpt;
    //
 #endif
@@ -291,10 +291,7 @@ void get_x PROTO((LPdata *lp_data));
 void get_dj_pi PROTO((LPdata *lp_data));
 
 //Anahita
-void get_dual_ray PROTO((LPdata *lp_data));
-
-//Anahita
-void get_dual_farkas_ray PROTO((LPdata *lp_data));
+int get_dual_ray PROTO((LPdata *lp_data));
 
 
 void get_slacks PROTO((LPdata *lp_data));

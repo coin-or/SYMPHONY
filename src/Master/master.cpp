@@ -1589,6 +1589,7 @@ static int sym_solve_problem(sym_environment *env)
    /* Save the warm start info */
    env->warm_start = (warm_start_desc *) calloc (1, sizeof(warm_start_desc));
    env->warm_start->rootnode = tm->rootnode;
+   env->warm_start->base_cut_num = env->base->cutnum;
    env->warm_start->cuts = env->tm->cuts;
    env->warm_start->cut_num = env->tm->cut_num;
    env->warm_start->allocated_cut_num = env->tm->allocated_cut_num;

@@ -37,6 +37,10 @@ using namespace OsiUnitTest;
 #include <cmath>
 #include <cstring>
 #include "sym_lp.h"
+#if defined(SENSITIVITY_ANALYSIS) && defined(__OSI_CLP__)
+#define SYM_TEST_DUAL_RAYS
+#include <vector>
+#endif
 #endif
 
 #ifdef SYM_TEST_LP_INTERFACE
@@ -188,6 +192,193 @@ static void testLpInterfaceRangedRows()
 }
 #endif
 
+#ifdef SYM_TEST_DUAL_RAYS
+/*===========================================================================*/
+/* Does the dual ray prove that no x with clb <= x <= cub and
+   rlb <= Ax <= rub exists? It does if the dual objective grows along it. A is
+   dense and stored by columns. */
+
+static bool provesInfeasibility(int m, int n, const double *a,
+				const double *rlb, const double *rub,
+				const double *clb, const double *cub,
+				const double *ray)
+{
+   double growth = 0.0;
+   for (int i = 0; i < m; i++){
+      if (ray[i] != 0.0){
+	 growth += ray[i]*(ray[i] > 0.0 ? rlb[i] : rub[i]);
+      }
+   }
+   for (int j = 0; j < n; j++){
+      double d = 0.0;
+      for (int i = 0; i < m; i++){
+	 d -= ray[i]*a[j*m + i];
+      }
+      growth += d*(d > 0.0 ? clb[j] : cub[j]);
+   }
+   return growth > 1e-6;
+}
+
+/*===========================================================================*/
+/* get_dual_ray() on an LP with rows of all types and different scales. Clp
+   masters of 2022 to 2026 return a wrong ray for it (coin-or/Clp#286). */
+
+static void testDualRay()
+{
+   int matbeg[5] = {0, 4, 8, 12, 16};
+   int matind[16] = {0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3};
+   double matval[16] = {3, 400, 20, -3000, -2, 500, 20, 5000,
+			1, 600, 90, -4000, 9, -300, 40, 2000};
+   double obj[4] = {3, -5, -4, -5};
+   double lb[4] = {0, 0, 0, 0}, ub[4] = {5, 4, 5, 4};
+   char sense[4] = {'L', 'G', 'E', 'R'};
+   double rhs[4] = {21, 4800, 400, 0}, rngval[4] = {0, 0, 0, 4000};
+   double rlb[4] = {-1e20, 4800, 400, -4000}, rub[4] = {21, 1e20, 400, 0};
+   MIPdesc mip;
+   memset(&mip, 0, sizeof(MIPdesc));
+   mip.n = 4;
+   mip.m = 4;
+   mip.nz = 16;
+   mip.matbeg = matbeg;
+   mip.matind = matind;
+   mip.matval = matval;
+   mip.obj = obj;
+   mip.lb = lb;
+   mip.ub = ub;
+   mip.rhs = rhs;
+   mip.rngval = rngval;
+   mip.sense = sense;
+
+   LPdata *lp_data = (LPdata *) calloc(1, sizeof(LPdata));
+   open_lp_solver(lp_data);
+   lp_data->mip = &mip;
+   lp_data->n = mip.n;
+   lp_data->m = mip.m;
+   lp_data->nz = mip.nz;
+   size_lp_arrays(lp_data, FALSE, TRUE, mip.m, mip.n, mip.nz);
+   load_lp_prob(lp_data, FALSE, FALSE);
+   /* the slacks are computed from the rows' cut data, which don't exist */
+   free(lp_data->slacks);
+   lp_data->slacks = NULL;
+
+   int iterd;
+   OSIUNITTEST_ASSERT_ERROR(initial_lp_solve(lp_data, &iterd) == LP_OPTIMAL &&
+			    !get_dual_ray(lp_data), {}, "symphony",
+			    "dual ray: none for a feasible LP");
+
+   ub[0] = 0.0;
+   change_ub(lp_data, 0, ub[0]);
+   OSIUNITTEST_ASSERT_ERROR(dual_simplex(lp_data, &iterd) == LP_D_UNBOUNDED &&
+			    get_dual_ray(lp_data) &&
+			    provesInfeasibility(4, 4, matval, rlb, rub, lb, ub,
+						lp_data->raysol), {},
+			    "symphony", "dual ray: infeasible LP");
+
+   ub[0] = 5.0;
+   change_ub(lp_data, 0, ub[0]);
+   OSIUNITTEST_ASSERT_ERROR(!get_dual_ray(lp_data), {}, "symphony",
+			    "dual ray: none after the LP became feasible");
+
+   lp_data->mip = NULL;
+   free(lp_data->rows);
+   lp_data->rows = NULL;
+   free_lp_arrays(lp_data);
+   close_lp_solver(lp_data);
+   free(lp_data);
+}
+
+/*===========================================================================*/
+/* The integer program of testTreeRays(): 6 leaves, 5 of them infeasible */
+
+static const int tree_m = 3, tree_n = 4;
+static double tree_matval[12] = {12, 1200, 100, 6, 400, 40,
+				 6, 700, 130, 4, 1400, 40};
+static double tree_rlb[3] = {-1e20, -1e20, 390}, tree_rub[3] = {20, 6700, 400};
+
+/* Check the rays of the leaves below node, whose column bounds are clb and
+   cub, and that copy has the same duals and rays. Returns the number of rays
+   or -1 if something is wrong. */
+
+static int checkTreeRays(const bc_node *node, const bc_node *copy,
+			 const std::vector<double> &clb,
+			 const std::vector<double> &cub)
+{
+   const branch_obj *bobj = &node->bobj;
+   int rays = 0;
+
+   if (!node->duals || !copy->duals || !node->rays != !copy->rays ||
+       memcmp(node->duals, copy->duals, tree_m*sizeof(double)) ||
+       (node->rays &&
+	memcmp(node->rays, copy->rays, tree_m*sizeof(double)))){
+      return -1;
+   }
+   if (bobj->child_num == 0){
+      if (!node->rays){
+	 return 0;
+      }
+      return provesInfeasibility(tree_m, tree_n, tree_matval, tree_rlb,
+				 tree_rub, &clb[0], &cub[0], node->rays) ?
+	 1 : -1;
+   }
+   for (int i = 0; i < bobj->child_num; i++){
+      std::vector<double> lb(clb), ub(cub);
+      if (bobj->sense[i] != 'L'){
+	 lb[bobj->name] = bobj->rhs[i];
+      }
+      if (bobj->sense[i] != 'G'){
+	 ub[bobj->name] = bobj->rhs[i];
+      }
+      int child_rays = checkTreeRays(node->children[i], copy->children[i],
+				     lb, ub);
+      if (child_rays < 0){
+	 return -1;
+      }
+      rays += child_rays;
+   }
+   return rays;
+}
+
+/*===========================================================================*/
+/* The rays kept in the branch-and-bound tree and in a copy of it */
+
+static void testTreeRays()
+{
+   int matbeg[5] = {0, 3, 6, 9, 12};
+   int matind[12] = {0, 1, 2, 0, 1, 2, 0, 1, 2, 0, 1, 2};
+   double obj[4] = {-19, -7, -9, -15};
+   double lb[4] = {0, 0, 0, 0}, ub[4] = {2, 2, 4, 2};
+   char is_int[4] = {TRUE, TRUE, TRUE, TRUE};
+   char sense[3] = {'L', 'L', 'R'};
+   double rhs[3] = {20, 6700, 400}, rngval[3] = {0, 0, 10};
+
+   sym_environment *env = sym_open_environment();
+   sym_set_int_param(env, "verbosity", -2);
+   sym_explicit_load_problem(env, tree_n, tree_m, matbeg, matind, tree_matval,
+			     lb, ub, is_int, obj, NULL, sense, rhs, rngval,
+			     TRUE);
+   sym_set_int_param(env, "keep_warm_start", TRUE);
+   sym_set_int_param(env, "sensitivity_analysis", TRUE);
+   sym_set_int_param(env, "sensitivity_rhs", TRUE);
+   sym_set_int_param(env, "generate_cgl_cuts", FALSE);
+   sym_set_int_param(env, "prep_level", -1);
+   sym_set_int_param(env, "do_primal_heuristic", FALSE);
+   sym_solve(env);
+   OSIUNITTEST_ASSERT_ERROR(sym_is_proven_optimal(env), {}, "symphony",
+			    "tree rays: solve");
+
+   warm_start_desc *ws = sym_get_warm_start(env, FALSE);
+   warm_start_desc *copy = sym_create_copy_warm_start(ws);
+   OSIUNITTEST_ASSERT_ERROR(checkTreeRays(ws->rootnode, copy->rootnode,
+					  std::vector<double>(lb, lb + tree_n),
+					  std::vector<double>(ub, ub + tree_n))
+			    > 0, {}, "symphony",
+			    "tree rays: rays in the tree and in its copy");
+   sym_delete_warm_start(copy);
+   sym_delete_warm_start(ws);
+   sym_close_environment(env);
+}
+#endif
+
 /*===========================================================================*/
 
 int main (int argc, const char *argv[])
@@ -228,6 +419,12 @@ int main (int argc, const char *argv[])
   testingMessage( "Now testing ranged rows in the LP interface\n\n" );
   OSIUNITTEST_CATCH_ERROR(testLpInterfaceRangedRows(), {}, "symphony",
 			  "LP interface ranged rows");
+#endif
+
+#ifdef SYM_TEST_DUAL_RAYS
+  testingMessage( "Now testing dual rays\n\n" );
+  OSIUNITTEST_CATCH_ERROR(testDualRay(), {}, "symphony", "dual ray");
+  OSIUNITTEST_CATCH_ERROR(testTreeRays(), {}, "symphony", "tree rays");
 #endif
 
   /*

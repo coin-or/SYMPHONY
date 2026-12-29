@@ -577,14 +577,10 @@ void send_node_desc(lp_prob *p, int node_type)
 	 n->duals = p->dualsol;
 	 p->dualsol = NULL;
 	 //Anahita
-	 if (node_type == INFEASIBLE_PRUNED){
-	    if (n->rays){
-	       FREE(n->rays);
-	    }
+	 FREE(n->rays);
+	 if (node_type == INFEASIBLE_PRUNED && get_dual_ray(lp_data)){
 	    n->rays = (double *) malloc (DSIZE * p->base.cutnum);
-	    if (lp_data->raysol){
-	       memcpy(n->rays, lp_data->raysol, DSIZE*p->base.cutnum);
-	    }
+	    memcpy(n->rays, lp_data->raysol, DSIZE*p->base.cutnum);
 	 }
       }
       if (tm->par.sensitivity_bounds){
@@ -1066,13 +1062,10 @@ void send_node_desc(lp_prob *p, int node_type)
       if (p->par.sensitivity_rhs){
 	 send_dbl_array(lp_data->dualsol, p->base.cutnum);
       //Anahita
-	 if (lp_data->raysol){
-	    int have_ray = TRUE;
-	    send_int_array(&have_ray, 1);
+	 int have_ray = node_type == INFEASIBLE_PRUNED && get_dual_ray(lp_data);
+	 send_int_array(&have_ray, 1);
+	 if (have_ray){
 	    send_dbl_array(lp_data->raysol, p->base.cutnum);
-	 }else{
-	    int have_ray = FALSE;
-	    send_int_array(&have_ray, 1);
 	 }
       }
       if (p->par.sensitivity_bounds){
