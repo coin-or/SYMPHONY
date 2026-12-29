@@ -311,6 +311,25 @@ int tm_initialize(tm_prob *tm, base_desc *base, node_desc *rootdesc)
 /*===========================================================================*/
 
 /*===========================================================================*\
+ * The number of nodes in the list of candidates and active nodes. Without the
+ * lock, a thread could read one of the two numbers before another thread takes
+ * a node from the list or adds children to it, and the other one after that,
+ * and find no nodes when there are some.
+\*===========================================================================*/
+
+static int nodes_left(tm_prob *tm)
+{
+   int num;
+
+#pragma omp critical (tree_update)
+   num = tm->samephase_candnum + tm->active_node_num;
+
+   return(num);
+}
+
+/*===========================================================================*/
+
+/*===========================================================================*\
  * This is the main loop that solves the problem
 \*===========================================================================*/
 
@@ -511,7 +530,7 @@ OPENMP_ATOMIC_WRITE
 	    tm->termcodes[thread_num] = TM_TIME_LIMIT_EXCEEDED;
 	 }else if (tm->par.node_limit >= 0 &&
 		   tm->stat.analyzed >= tm->par.node_limit){
-	    if (tm->active_node_num + tm->samephase_candnum > 0){
+	    if (nodes_left(tm) > 0){
 	       tm->termcode = tm->termcodes[thread_num] = TM_NODE_LIMIT_EXCEEDED;
 	    }else{
 	       tm->termcodes[thread_num] = TM_FINISHED;
@@ -533,8 +552,13 @@ OPENMP_ATOMIC_WRITE
 	 }
 
          if (tm->termcodes[thread_num] != TM_UNFINISHED){
+	    /* If another thread has already stopped the search, keep its code:
+	       the threads that were still processing nodes then leave them
+	       unfinished, so it can look as if there were no nodes left. */
+	    if (tm->termcode == TM_UNFINISHED){
 OPENMP_ATOMIC_WRITE
-	    tm->termcode = tm->termcodes[thread_num];
+	       tm->termcode = tm->termcodes[thread_num];
+	    }
 	    break;
 	 }
 
@@ -548,8 +572,7 @@ OPENMP_ATOMIC_WRITE
 	    tm->termcode = tm->termcodes[thread_num] = SOMETHING_DIED;
 	 }
 
-         if (tm->samephase_candnum == 0 && tm->active_node_num == 0 &&
-	     tm->stat.analyzed > 0){
+         if (nodes_left(tm) == 0 && tm->stat.analyzed > 0){
 	    tm->termcodes[thread_num] = TM_FINISHED;
 	    break;
 	 }
@@ -952,8 +975,20 @@ int start_node(tm_prob *tm, int thread_num)
 
    get_next = TRUE;
    while (get_next){
+      /* The node becomes active in the same step in which it leaves the list.
+	 Otherwise, other threads could see it in neither place, and take the
+	 search for finished or the lower bound for higher than it is. */
 #pragma omp critical (tree_update)
+{
       best_node = del_best_node(tm);
+      if (best_node != NULL){
+#ifdef SYM_COMPILE_IN_LP
+	 tm->active_nodes[thread_num] = best_node;
+#endif
+OPENMP_ATOMIC_UPDATE
+	 tm->active_node_num++;
+      }
+}
       if (best_node == NULL)
 	 return(NEW_NODE__NONE);
 
@@ -1048,6 +1083,17 @@ int start_node(tm_prob *tm, int thread_num)
 	  }
 	  break;
       }
+      if (get_next){
+	 /* The node was pruned or is held for the next phase */
+#pragma omp critical (tree_update)
+{
+#ifdef SYM_COMPILE_IN_LP
+	 tm->active_nodes[thread_num] = NULL;
+#endif
+OPENMP_ATOMIC_UPDATE
+	 tm->active_node_num--;
+}
+      }
    }
 
    /* Assign a free lp process */
@@ -1066,9 +1112,9 @@ int start_node(tm_prob *tm, int thread_num)
 
 
    /* It's time to put together the node and send it out */
+#ifndef SYM_COMPILE_IN_LP
    tm->active_nodes[lp_ind] = best_node;
-OPENMP_ATOMIC_UPDATE
-   tm->active_node_num++;
+#endif
 
    send_active_node(tm,best_node,tm->par.colgen_strat[tm->phase],thread_num);
 
