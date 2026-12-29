@@ -566,6 +566,12 @@ int create_subproblem_u(lp_prob *p)
 #ifdef SYM_COMPILE_IN_LP 
    /* reliability branching */
    /* pseudo costs and reliability measures */
+   /* The LP threads share these arrays, and the first one that gets here
+      allocates them. In a warm start, several threads can get here at the same
+      time: without the lock, a thread could find pcost_down allocated, but not
+      yet the arrays after it, and keep NULL pointers to them. */
+#pragma omp critical (shared_arrays)
+{
    if (p->tm->pcost_down==NULL) {
       p->pcost_down = (double *)calloc(p->mip->n, DSIZE);
       p->pcost_up = (double *)calloc(p->mip->n, DSIZE);
@@ -621,6 +627,7 @@ int create_subproblem_u(lp_prob *p)
     }else{
      p->root_lp = p->tm->root_lp;
    }   
+}
 #endif 
 
    p->str_br_check = TRUE;
