@@ -1263,6 +1263,9 @@ static int sym_solve_problem(sym_environment *env)
      tm->ub = env->ub;
    } else {
      env->ub = - (MAXDOUBLE / 2);
+     /* When the first bound is installed, another thread can see has_ub set
+	before ub. Until then, ub must be a value that doesn't prune nodes. */
+     tm->ub = SYM_INFINITY;
    }
    if ((tm->has_ub_estimate = env->has_ub_estimate)){
      env->ub_estimate -= (env->mip->obj_sense == SYM_MAXIMIZE ? -1.0 : 1.0)*
