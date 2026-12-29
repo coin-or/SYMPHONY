@@ -4080,7 +4080,9 @@ int update_pcost(lp_prob *p)
 {
 #ifdef SYM_COMPILE_IN_LP
    bc_node *parent = p->tm->active_nodes[p->proc_index]->parent;
-   char sense = parent->bobj.sense[0];
+   /* Don't look for this node among the parent's children: another thread may
+      just be pruning and freeing its sibling. */
+   char sense = p->branch_dir;
    int branch_var = parent->bobj.position;
    double *pcost_down = p->pcost_down;
    double *pcost_up = p->pcost_up;
@@ -4102,9 +4104,6 @@ int update_pcost(lp_prob *p)
    
    //get_x(p->lp_data);
    x = p->lp_data->x;
-   if (parent->children[0]->bc_index != p->bc_index) {
-      sense = (sense == 'L') ? 'G' : 'L';
-   }
    if (sense == 'L') {
       if (oldx - x[branch_var] > 1e-5) {
          add_to_pcost(pcost_down + branch_var, br_rel_down + branch_var,
