@@ -352,6 +352,29 @@ int prep_strengthen_cliques(PREPdesc *P)
       }
    }
 
+   /*
+    * The conflict graph skips a row that the binaries fixed so far violate,
+    * and the clique that replaces such a row can be weaker than the row.
+    * E.g., x1 <= x2 can replace -3 x1 + 6 x2 <= 1 after both were fixed to 1.
+    * So if the bounds violate a row, the problem is infeasible: leave it as
+    * it is, too.
+    */
+   const CoinPackedMatrix *rowmat = si.getMatrixByRow();
+   for (i = 0; i < m; i++){
+      double min_act = 0.0, max_act = 0.0;
+      for (k = rowmat->getVectorFirst(i); k < rowmat->getVectorLast(i); k++){
+	 double val = rowmat->getElements()[k];
+	 double lb = si.getColLower()[rowmat->getIndices()[k]];
+	 double ub = si.getColUpper()[rowmat->getIndices()[k]];
+	 min_act += val*(val > 0 ? lb : ub);
+	 max_act += val*(val > 0 ? ub : lb);
+      }
+      if (min_act > si.getRowUpper()[i] + P->params.etol ||
+	  max_act < si.getRowLower()[i] - P->params.etol){
+	 return(PREP_UNMODIFIED);
+      }
+   }
+
    CglCliqueStrengthening clqstr(&si, &handler);
    if (max_seconds > 0){
       max_seconds -= wall_clock(NULL) - start_time;
