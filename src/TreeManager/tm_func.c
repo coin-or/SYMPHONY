@@ -1774,11 +1774,13 @@ int generate_children(tm_prob *tm, bc_node *node, branch_obj *bobj,
             *keep = -1;
             return(DO_NOT_DIVE);
          }
-         if (*keep == child_num){
-            *keep = i;
-         }else if (*keep == i){
+         /* The first test must be this one: if we pruned the last child, i is
+            equal to child_num */
+         if (*keep == i){
             /*We pruned the child we were supposed to keep*/
             dive = DO_NOT_DIVE;
+         }else if (*keep == child_num){
+            *keep = i;
          }
 #ifdef TRACE_PATH
          if (optimal_path == child_num){
