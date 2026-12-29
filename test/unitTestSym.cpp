@@ -186,7 +186,194 @@ static void testLpInterfaceRangedRows()
    close_lp_solver(lp_data);
    free(lp_data);
 }
+
+/*===========================================================================*/
+/* A copy of a problem description must not share an array with the original,
+   or with another copy, even if the array is empty: each frees its own. */
+
+static void testCopyMipDescEmpty()
+{
+   int matbeg[3] = {0, 0, 0}, matind[1] = {0};
+   double matval[1] = {0.0}, obj[2] = {1.0, -1.0};
+   double lb[2] = {0.0, 0.0}, ub[2] = {3.0, 3.0}, rhs[1] = {1.0};
+   char is_int[2] = {TRUE, TRUE}, sense[1] = {'L'};
+
+   sym_environment *env = sym_open_environment();
+   sym_set_int_param(env, "verbosity", -10);
+   sym_explicit_load_problem(env, 2, 1, matbeg, matind, matval, lb, ub, is_int,
+			     obj, NULL, sense, rhs, NULL, TRUE);
+   MIPdesc *copy1 = sym_create_copy_mip_desc(env);
+   MIPdesc *copy2 = sym_create_copy_mip_desc(env);
+   bool shared = ((copy1->matind && copy1->matind == copy2->matind) ||
+		  (copy1->matval && copy1->matval == copy2->matval));
+   OSIUNITTEST_ASSERT_ERROR(!shared, {}, "symphony",
+			    "copy of a problem without nonzeros");
+   if (!shared){
+      free_mip_desc(copy1);
+      free_mip_desc(copy2);
+   }
+   free(copy1);
+   free(copy2);
+   sym_close_environment(env);
+}
 #endif
+
+/*===========================================================================*/
+/* A small problem with at most 4 columns, all integer, and 5 rows, for the
+   tests of preprocessing. The matrix is dense and stored by rows. */
+
+struct PrepProblem {
+   int n, m;
+   double obj[4], lb[4], ub[4];
+   double mat[5][4];
+   char sense[5];
+   double rhs[5], rngval[5];
+};
+
+/* Solve the problem at the given prep_level, and check that it is infeasible
+   or that its solution is feasible and has the value optval */
+
+static bool prepResultIs(PrepProblem p, int prep_level,
+			 int generate_cgl_cuts, bool feasible, double optval)
+{
+   int matbeg[5], matind[20], nz = 0;
+   double matval[20], x[4], value = 0.0;
+   char is_int[4] = {TRUE, TRUE, TRUE, TRUE};
+   for (int j = 0; j < p.n; j++){
+      matbeg[j] = nz;
+      for (int i = 0; i < p.m; i++){
+	 if (p.mat[i][j] != 0.0){
+	    matind[nz] = i;
+	    matval[nz++] = p.mat[i][j];
+	 }
+      }
+   }
+   matbeg[p.n] = nz;
+
+   sym_environment *env = sym_open_environment();
+   sym_set_int_param(env, "verbosity", -10);
+   sym_explicit_load_problem(env, p.n, p.m, matbeg, matind, matval, p.lb, p.ub,
+			     is_int, p.obj, NULL, p.sense, p.rhs, p.rngval,
+			     TRUE);
+   sym_set_int_param(env, "prep_level", prep_level);
+   sym_set_int_param(env, "generate_cgl_cuts", generate_cgl_cuts);
+   sym_solve(env);
+   int status = sym_get_status(env);
+   bool ok = (status == (feasible ? TM_OPTIMAL_SOLUTION_FOUND :
+			 TM_NO_SOLUTION));
+   if (ok && feasible){
+      sym_get_obj_val(env, &value);
+      sym_get_col_solution(env, x);
+      double cost = 0.0;
+      for (int j = 0; j < p.n; j++){
+	 cost += p.obj[j]*x[j];
+	 ok = ok && x[j] >= p.lb[j] - 1e-6 && x[j] <= p.ub[j] + 1e-6;
+      }
+      for (int i = 0; i < p.m; i++){
+	 double act = 0.0;
+	 for (int j = 0; j < p.n; j++){
+	    act += p.mat[i][j]*x[j];
+	 }
+	 double up = p.sense[i] == 'G' ? 1e20 : p.rhs[i];
+	 double lo = p.sense[i] == 'L' ? -1e20 : p.rhs[i] - p.rngval[i];
+	 ok = ok && act >= lo - 1e-6 && act <= up + 1e-6;
+      }
+      ok = ok && value >= optval - 1e-6 && value <= optval + 1e-6 &&
+	 cost >= optval - 1e-6 && cost <= optval + 1e-6;
+   }
+   if (!ok){
+      std::cerr << "prep_level " << prep_level << ": status " << status
+		<< ", value " << value << std::endl;
+   }
+   sym_close_environment(env);
+   return ok;
+}
+
+/*===========================================================================*/
+/* Problems that preprocessing got wrong or crashed on, compared with
+   prep_level 0. */
+
+static void testPreprocessing()
+{
+   const int levels[2] = {0, 5};
+
+   /* Row 1 implies x0 <= -5, below its lower bound */
+   const PrepProblem crossed_bounds = {4, 3,
+      {6, -15, -17, 1}, {-3, -1, 0, 3}, {-1, 0, 3, 3},
+      {{-3, 0, 0, 10}, {5, -2, 1, 5}, {-7, -7, -6, 4}},
+      {'G', 'R', 'E'}, {28, -7, 29}, {0, 1, 0}};
+   /* The conflict graph fixes x0 = x1 = 1, which violates row 3 */
+   const PrepProblem violated_clique = {4, 4,
+      {13, 14, 16, -16}, {0, 0, -1, 0}, {1, 1, 2, 2},
+      {{4, 13, 4, -2}, {0, -8, -9, -6}, {7, 0, -2, 0}, {-3, 6, 0, 0}},
+      {'G', 'L', 'E', 'L'}, {17, -5, 7, 1}, {0, 0, 0, 0}};
+   /* The bounds improved for a row make the row redundant */
+   const PrepProblem redundant_row = {4, 4,
+      {12, 2, 14, -18}, {0, 0, 0, 0}, {1, 3, 1, 2},
+      {{-1, 12, 5, 6}, {12, -6, 13, -5}, {3, 0, 1, -8}, {0, -1, -9, 14}},
+      {'L', 'E', 'G', 'G'}, {31, -3, -17, 17}, {0, 0, 0, 0}};
+   /* All columns are fixed, and a ranged row without nonzeros is violated */
+   const PrepProblem ranged_row = {2, 5,
+      {-18, 5}, {3, -3}, {3, -3},
+      {{14, 0}, {-2, 0}, {0, 0}, {0, 0}, {0, 1}},
+      {'L', 'R', 'R', 'E', 'R'}, {43, -6, -1, 0, -3}, {0, 2, 4, 0, 5}};
+   /* No nonzeros at all, and a binary column */
+   const PrepProblem no_nonzeros = {2, 1,
+      {1, -1}, {0, -2}, {1, 3}, {{0, 0}}, {'L'}, {1}, {0}};
+
+   for (int i = 0; i < 2; i++){
+      for (int cuts = 0; cuts < 2; cuts++){
+	 OSIUNITTEST_ASSERT_ERROR(prepResultIs(crossed_bounds, levels[i], cuts,
+					       false, 0.0), {}, "symphony",
+				  "preprocessing: implied bounds cross");
+	 OSIUNITTEST_ASSERT_ERROR(prepResultIs(violated_clique, levels[i],
+					       cuts, false, 0.0), {},
+				  "symphony",
+				  "preprocessing: fixed binaries violate row");
+	 OSIUNITTEST_ASSERT_ERROR(prepResultIs(redundant_row, levels[i], cuts,
+					       true, -20.0), {}, "symphony",
+				  "preprocessing: row becomes redundant");
+	 OSIUNITTEST_ASSERT_ERROR(prepResultIs(ranged_row, levels[i], cuts,
+					       false, 0.0), {}, "symphony",
+				  "preprocessing: violated ranged row");
+	 OSIUNITTEST_ASSERT_ERROR(prepResultIs(no_nonzeros, levels[i], cuts,
+					       true, -3.0), {}, "symphony",
+				  "preprocessing: no nonzeros");
+      }
+   }
+}
+
+/*===========================================================================*/
+/* The row fixes all columns at 3, and the solve starts from that solution.
+   Its value is summed up in another order than in preprocessing, which must
+   not take the difference for a worse solution. */
+
+static void testPreprocessingKnownSolution()
+{
+   int matbeg[4] = {0, 1, 2, 3}, matind[3] = {0, 0, 0};
+   double matval[3] = {1.0, 1.0, 1.0}, obj[3] = {-0.7, -0.1, -0.1};
+   double lb[3] = {0.0, 0.0, 0.0}, ub[3] = {3.0, 3.0, 3.0};
+   double rhs[1] = {9.0}, x[3] = {3.0, 3.0, 3.0}, value = 0.0;
+   char is_int[3] = {TRUE, TRUE, TRUE}, sense[1] = {'G'};
+
+   for (int prep_level = 0; prep_level <= 5; prep_level += 5){
+      sym_environment *env = sym_open_environment();
+      sym_set_int_param(env, "verbosity", -10);
+      sym_explicit_load_problem(env, 3, 1, matbeg, matind, matval, lb, ub,
+				is_int, obj, NULL, sense, rhs, NULL, TRUE);
+      sym_set_int_param(env, "prep_level", prep_level);
+      sym_set_col_solution(env, x);
+      sym_solve(env);
+      bool ok = sym_get_status(env) == TM_OPTIMAL_SOLUTION_FOUND;
+      if (ok){
+	 sym_get_obj_val(env, &value);
+	 ok = value > -2.7 - 1e-6 && value < -2.7 + 1e-6;
+      }
+      OSIUNITTEST_ASSERT_ERROR(ok, {}, "symphony",
+			       "preprocessing: the known solution is optimal");
+      sym_close_environment(env);
+   }
+}
 
 /*===========================================================================*/
 
@@ -228,7 +415,17 @@ int main (int argc, const char *argv[])
   testingMessage( "Now testing ranged rows in the LP interface\n\n" );
   OSIUNITTEST_CATCH_ERROR(testLpInterfaceRangedRows(), {}, "symphony",
 			  "LP interface ranged rows");
+
+  testingMessage( "Now testing copies of an empty problem description\n\n" );
+  OSIUNITTEST_CATCH_ERROR(testCopyMipDescEmpty(), {}, "symphony",
+			  "copy of an empty problem description");
 #endif
+
+  testingMessage( "Now testing preprocessing\n\n" );
+  OSIUNITTEST_CATCH_ERROR(testPreprocessing(), {}, "symphony",
+			  "preprocessing");
+  OSIUNITTEST_CATCH_ERROR(testPreprocessingKnownSolution(), {}, "symphony",
+			  "preprocessing with a known solution");
 
   /*
     Test Osi{Row,Col}Cut routines.
