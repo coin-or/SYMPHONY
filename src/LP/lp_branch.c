@@ -895,13 +895,12 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
                vars[branch_var]->new_lb = ceilx;
                vars[branch_var]->lb = ceilx;
                lb = ceilx;
+OPENMP_ATOMIC_UPDATE
 	       p->br_inf_down[branch_var]++;
 	    } else {
               // update pcost
-	       pcost_down[branch_var] = (pcost_down[branch_var]*
-		  rel_down + (down_obj - oldobjval)/(xval-floorx))/
-		  (rel_down + 1);
-               br_rel_down[branch_var]++;
+	       add_to_pcost(pcost_down + branch_var, br_rel_down + branch_var,
+			    (down_obj - oldobjval)/(xval-floorx));
 	       p->lp_stat.rel_br_down_update++;
             }
 	    full_solves++;
@@ -948,13 +947,12 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
                vars[branch_var]->new_ub = floorx;
                vars[branch_var]->ub = floorx;
                ub = floorx;
+OPENMP_ATOMIC_UPDATE
 	       p->br_inf_up[branch_var]++;
             } else {
               // update pcost
-	       pcost_up[branch_var] = (pcost_up[branch_var]*
-	         rel_up + (up_obj - oldobjval)/(ceilx-xval))/ 
-	         (rel_up + 1);
-               br_rel_up[branch_var]++;
+	       add_to_pcost(pcost_up + branch_var, br_rel_up + branch_var,
+			    (up_obj - oldobjval)/(ceilx-xval));
 	       p->lp_stat.rel_br_up_update++;
 	    }
 	    full_solves++;

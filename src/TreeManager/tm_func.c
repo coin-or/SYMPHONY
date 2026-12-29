@@ -1028,8 +1028,10 @@ OPENMP_ATOMIC_UPDATE
 	       for(int i = 0; i < best_node->parent->bobj.child_num; i++){
 		 if(best_node->parent->children[i] == best_node){
 		   if(best_node->parent->bobj.sense[i] == 'L'){
+OPENMP_ATOMIC_UPDATE
 		     tm->br_inf_down[best_node->parent->bobj.position]++;
 		   }else{
+OPENMP_ATOMIC_UPDATE
 		     tm->br_inf_up[best_node->parent->bobj.position]++;
 		   }
 		 }
@@ -2338,8 +2340,10 @@ void install_new_ub(tm_prob *tm, double new_ub, int opt_thread_num,
 			bobj.name, and name + bvarnum can run past the end. */
 		     var_index = node->parent->bobj.position;
 		     if (node->parent->bobj.sense[j] == 'L'){
+OPENMP_ATOMIC_UPDATE
 			tm->br_inf_down[var_index]++;
 		     }else{
+OPENMP_ATOMIC_UPDATE
 			tm->br_inf_up[var_index]++;
 		     }
 		  }
