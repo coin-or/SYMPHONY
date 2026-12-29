@@ -117,6 +117,12 @@ int prep_basic(PREPdesc *P)
 	 //printf("PI-2\n");
 	 return PREP_INFEAS;
        }    
+     }else if(sense[row_ind] == 'R'){
+       if(rows[row_ind].ub < rhs[row_ind] - mip->rngval[row_ind] - etol ||
+	  rows[row_ind].lb > rhs[row_ind] + etol){
+	 stats->row_infeas_ind = row_ind;
+	 return PREP_INFEAS;
+       }
      }
    }
 
