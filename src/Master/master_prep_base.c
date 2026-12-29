@@ -2874,10 +2874,11 @@ int prep_improve_variable(PREPdesc *P, int col_ind, int row_ind, int a_loc,
 	 fix_type = FIX_OTHER; 
 	 termcode = PREP_MODIFIED;
 
-      } else {
+      } else if (row_ind > -1){
 	 
 	 /* not binary, not fixable etc. */
-	 /* now try bounds improvement */
+	 /* now try bounds improvement; not for a column without rows, for which
+	    there is no row_ind */
 
 	 col_lb_unbounded = FALSE;
 	 col_ub_unbounded = FALSE;
