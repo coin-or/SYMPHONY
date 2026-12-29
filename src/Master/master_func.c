@@ -1849,7 +1849,9 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
       mip_copy = (MIPdesc*) calloc(1, sizeof(MIPdesc));
       memcpy(mip_copy, mip, sizeof(MIPdesc));
 
-      if (mip->n){
+      /* Copy an array also if it is empty (e.g., there are no nonzeros), so
+	 that the two descriptions never share, and later free, the same one */
+      if (mip->obj){
 	 mip_copy->obj       = (double *) malloc(DSIZE * mip_copy->n);
 
 	 mip_copy->ub        = (double *) malloc(DSIZE * mip_copy->n);
@@ -1873,7 +1875,7 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
 	 }
       }
 
-      if (mip->m){
+      if (mip->rhs){
 	 mip_copy->rhs    = (double *) malloc(DSIZE * mip_copy->m);
 	 mip_copy->sense  = (char *)   malloc(CSIZE * mip_copy->m);
 	 mip_copy->rngval = (double *) malloc(DSIZE * mip_copy->m);
@@ -1883,7 +1885,7 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
 	 memcpy(mip_copy->rngval, mip->rngval, DSIZE * mip_copy->m);
       }
 
-      if (mip->nz){
+      if (mip->matind){
 	 mip_copy->matval     = (double *) malloc(DSIZE*mip_copy->nz);
 	 mip_copy->matind     = (int *)    malloc(ISIZE*mip_copy->nz);
 	 memcpy(mip_copy->matval, mip->matval, DSIZE * mip_copy->nz);  
@@ -1896,7 +1898,7 @@ MIPdesc *create_copy_mip_desc(MIPdesc * mip)
       mip->cru_vars = 0;
       mip->orig_ind = 0;
       /* copied, not moved to the copy: tree_row_sign() needs it in both */
-      if (mip->orig_sense && mip->m){
+      if (mip->orig_sense){
 	 mip_copy->orig_sense = (char *) malloc(CSIZE * mip->m);
 	 memcpy(mip_copy->orig_sense, mip->orig_sense, CSIZE * mip->m);
       }else{
