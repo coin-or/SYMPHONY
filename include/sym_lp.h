@@ -160,14 +160,15 @@ typedef struct LP_PROB{
    cut_data  **slack_cuts;
    int         slack_cuts_size;
 
-   /* pseudo costs and reliability measures */
+   /* pseudo costs and reliability measures (if the LP is compiled in, all
+      LPs share these arrays of the tree manager, except br_rel_cand_list) */
    double         *pcost_down;
    double         *pcost_up;
    int            *br_rel_down;
    int            *br_rel_up;
    int            *br_inf_down;
    int            *br_inf_up;
-   int            *br_rel_cand_list;
+   int            *br_rel_cand_list; /* branching candidates of this node */
    char            str_br_check;
    int            *br_rel_down_min_level;
    int            *br_rel_up_min_level;   

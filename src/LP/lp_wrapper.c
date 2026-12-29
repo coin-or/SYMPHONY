@@ -577,7 +577,6 @@ int create_subproblem_u(lp_prob *p)
       p->pcost_up = (double *)calloc(p->mip->n, DSIZE);
       p->br_rel_down = (int *)calloc(p->mip->n, ISIZE);
       p->br_rel_up = (int *)calloc(p->mip->n, ISIZE);
-      p->br_rel_cand_list = (int *)calloc(p->mip->n, ISIZE);
       p->br_rel_down_min_level = (int *)malloc(p->mip->n* ISIZE);
       p->br_rel_up_min_level = (int *)malloc(p->mip->n* ISIZE);      
       p->br_inf_down = (int *)calloc(p->mip->n, ISIZE);
@@ -590,7 +589,6 @@ int create_subproblem_u(lp_prob *p)
       p->tm->pcost_up = p->pcost_up;
       p->tm->br_rel_down = p->br_rel_down;
       p->tm->br_rel_up = p->br_rel_up;
-      p->tm->br_rel_cand_list = p->br_rel_cand_list;
       p->tm->br_rel_down_min_level = p->br_rel_down_min_level;
       p->tm->br_rel_up_min_level = p->br_rel_up_min_level;      
       p->tm->br_inf_down = p->br_inf_down;
@@ -604,7 +602,6 @@ int create_subproblem_u(lp_prob *p)
       p->br_rel_up_min_level = p->tm->br_rel_up_min_level;            
       p->br_inf_down = p->tm->br_inf_down;
       p->br_inf_up = p->tm->br_inf_up;
-      p->br_rel_cand_list = p->tm->br_rel_cand_list;
    }
    
    if(p->tm->var_rank == NULL){
@@ -628,6 +625,11 @@ int create_subproblem_u(lp_prob *p)
      p->root_lp = p->tm->root_lp;
    }   
 }
+
+   /* Not shared: these are the candidates of the node this LP processes */
+   if (p->br_rel_cand_list == NULL){
+      p->br_rel_cand_list = (int *)calloc(p->mip->n, ISIZE);
+   }
 #endif 
 
    p->str_br_check = TRUE;
