@@ -2522,7 +2522,12 @@ int prep_improve_variable(PREPdesc *P, int col_ind, int row_ind, int a_loc,
 			 }			 
 		      } else {
 			 new_ub = rows[row_ind].ub - a_val;
-			 if (new_ub < rhs - etol){
+			 /* if the row's upper bound is below its rhs, the
+			    bounds improved since the last redundancy check
+			    made the row redundant: there is nothing to
+			    improve */
+			 if (new_ub < rhs - etol &&
+			     rows[row_ind].ub >= rhs - etol){
 			    
 			    /* update coefs */			 
 			    maj_matval[a_loc] = rows[row_ind].ub - rhs;
@@ -2615,7 +2620,9 @@ int prep_improve_variable(PREPdesc *P, int col_ind, int row_ind, int a_loc,
 			 }			 
 		      } else {
 			 new_ub = rows[row_ind].ub + a_val;
-			 if (new_ub < rhs - etol){
+			 /* as above, not if the row became redundant */
+			 if (new_ub < rhs - etol &&
+			     rows[row_ind].ub >= rhs - etol){
 			    /* update coef*/			 
 			    maj_matval[a_loc] -= new_ub - rhs;
 			    

@@ -101,6 +101,24 @@ int sym_presolve(sym_environment *env)
       termcode = prep_solve_desc(P);
    }
 
+   /*
+    * If preprocessing failed, solve the problem as it was. The copy has no
+    * mip_inf, which the heuristics and branching use: fill it in, as for
+    * prep_level 0.
+    */
+   if (termcode == PREP_OTHER_ERROR && P->orig_mip){
+      free_prep_desc(P); /* frees the arrays of env->prep_mip, too */
+      FREE(env->prep_mip);
+      env->mip = env->orig_mip;
+      env->orig_mip = 0;
+      P = (PREPdesc *)calloc(1, sizeof(PREPdesc));
+      P->mip = env->mip;
+      P->params = env->par.prep_par;
+      P->params.level = 0;
+      P->params.reduce_mip = FALSE;
+      termcode = prep_solve_desc(P);
+   }
+
    if(termcode == PREP_SOLVED){
       env->best_sol.has_sol = TRUE; 
       /* every column of the preprocessed problem is fixed: its objective
