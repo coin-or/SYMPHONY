@@ -1410,8 +1410,11 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
 #ifdef SYM_COMPILE_IN_LP
 #pragma omp critical (new_ub)
       {
-	 install_new_ub(p->tm, p->ub, p->proc_index, p->bc_index, branching,
-			feasible);
+	 /* Don't pass p->ub: if another thread has just installed its own
+	    bound, that has overwritten p->ub, and if this solution is the
+	    better one, it would be lost. */
+	 install_new_ub(p->tm, true_objval, p->proc_index, p->bc_index,
+			branching, feasible);
       }
 #if 0
       if (p->bc_index>0) {
