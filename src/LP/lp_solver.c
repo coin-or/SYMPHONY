@@ -55,8 +55,10 @@ void free_lp_arrays(LPdata *lp_data)
    FREE(lp_data->x);
    FREE(lp_data->dj);
    FREE(lp_data->dualsol);
+#ifdef SENSITIVITY_ANALYSIS
    //Anahita
    FREE(lp_data->raysol);
+#endif
    FREE(lp_data->slacks);
    // feb223
    FREE(lp_data->cstat);
@@ -196,10 +198,11 @@ void size_lp_arrays(LPdata *lp_data, char do_realloc, char set_max,
       if (! do_realloc){
          FREE(lp_data->dualsol);
          lp_data->dualsol = (double *) malloc(lp_data->maxm * DSIZE);
+#ifdef SENSITIVITY_ANALYSIS
 	      //Anahita
          FREE(lp_data->raysol);
          lp_data->raysol = (double *) malloc(lp_data->maxm * DSIZE);
-         
+#endif
          FREE(lp_data->slacks);
          lp_data->slacks  = (double *) malloc(lp_data->maxm * DSIZE);
          FREE(lp_data->rstat);
@@ -207,10 +210,12 @@ void size_lp_arrays(LPdata *lp_data, char do_realloc, char set_max,
      }else{
          lp_data->dualsol = (double *) realloc((char *)lp_data->dualsol,
                                                lp_data->maxm * DSIZE);
+#ifdef SENSITIVITY_ANALYSIS
          //Anahita
          lp_data->raysol = (double *) realloc((char *)lp_data->raysol,
             lp_data->maxm * DSIZE);
          //
+#endif
          lp_data->slacks  = (double *) realloc((void *)lp_data->slacks,
                            lp_data->maxm * DSIZE);
          // feb223
@@ -3096,12 +3101,14 @@ int initial_lp_solve (LPdata *lp_data, int *iterd)
       if (lp_data->dualsol && lp_data->dj) {
 	 get_dj_pi(lp_data);
 
+#ifdef SENSITIVITY_ANALYSIS
 	 //Anahita
 	 double intercept = 0;
 	 for (int t = 0; t < lp_data->n; t++){
 	    intercept += lp_data->x[t]* lp_data->dj[t];
 	 }
 	 lp_data->intcpt = intercept;
+#endif
 	 
 #ifdef CHECK_DUAL_SOLUTION
 	 if (term == LP_D_INFEASIBLE || term == LP_OPTIMAL) {
@@ -3275,12 +3282,14 @@ int dual_simplex(LPdata *lp_data, int *iterd)
       if (lp_data->dualsol && lp_data->dj) {
 	 get_dj_pi(lp_data);
 
+#ifdef SENSITIVITY_ANALYSIS
 	 //Anahita
 	 double intercept = 0;
 	 for (int t = 0; t < lp_data->n; t++){
 	    intercept += lp_data->x[t]* lp_data->dj[t];
 	 }
 	 lp_data->intcpt = intercept;
+#endif
 	 
 #ifdef CHECK_DUAL_SOLUTION
 	 if (term == LP_D_INFEASIBLE || term == LP_OPTIMAL) {
@@ -3387,12 +3396,14 @@ int solve_hotstart(LPdata *lp_data, int *iterd)
       if (lp_data->dualsol && lp_data->dj) {
 	 get_dj_pi(lp_data);
 
+#ifdef SENSITIVITY_ANALYSIS
 	 //Anahita
 	 double intercept = 0;
 	 for (int t = 0; t < lp_data->n; t++){
 	    intercept += lp_data->x[t]* lp_data->dj[t];
 	 }
 	 lp_data->intcpt = intercept;
+#endif
 	 
 #ifdef CHECK_DUAL_SOLUTION
 	 if (term == LP_D_INFEASIBLE || term == LP_OPTIMAL) {
@@ -3745,6 +3756,7 @@ static int store_dual_ray(OsiXSolverInterface *si, const double *ray,
 
 int get_dual_ray(LPdata *lp_data)
 {
+#ifdef SENSITIVITY_ANALYSIS
    OsiXSolverInterface *si = lp_data->si;
    int found = FALSE;
 
@@ -3777,6 +3789,9 @@ int get_dual_ray(LPdata *lp_data)
 #endif
 
    return(found);
+#else
+   return(FALSE);
+#endif
 }
 
 /*===========================================================================*/
