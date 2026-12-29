@@ -1927,43 +1927,45 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
 
       //check stored solution for feasibility
       if (env->sp) {
-         env->warm_start->has_ub = 
-            env->warm_start->best_sol.has_sol = FALSE;
-         env->warm_start->best_sol.objval = 0.0;
-         env->warm_start->best_sol.xlength = 0;
-         FREE(env->warm_start->best_sol.xind);
-         FREE(env->warm_start->best_sol.xval);
-
-         /* Solution in sp are in the original space */
-         double min = SYM_INFINITY;
-         lp_sol sol;
-         int min_ind = -1;
-         /* Find the best feasible solution in the pool */
+         /* Find the best feasible solution among the best one of the last
+            solve and those in the pool, which are in the original space. The
+            pool may not have the first: a full pool takes only solutions
+            better than its oldest one, which may be of an earlier problem. */
+         lp_sol sol, best = env->warm_start->best_sol;
+         best.has_sol = best.has_sol && !env->mip->is_modified &&
+            check_solution(env, &best) > 0;
          for (i = 0; i < env->sp->num_solutions; i++){
             sol.xlength = env->sp->solutions[i]->xlength;
             sol.xind = env->sp->solutions[i]->xind;
             sol.xval = env->sp->solutions[i]->xval;
             if (check_solution(env, &sol) > 0){
-               if ((env->sp->solutions[i]->objval = sol.objval) < min){
-                  min = env->sp->solutions[i]->objval;
-                  min_ind = i;
+               env->sp->solutions[i]->objval = sol.objval;
+               if (!best.has_sol || sol.objval < best.objval){
+                  best = sol;
+                  best.has_sol = TRUE;
                }
             }
          }
+         env->warm_start->has_ub = 
+            env->warm_start->best_sol.has_sol = FALSE;
+         env->warm_start->best_sol.objval = 0.0;
+         env->warm_start->best_sol.xlength = 0;
          /* Set the best feasible solution as primal bound */
-         if (min < SYM_INFINITY){
+         if (best.has_sol){
             double *tmp_sol = (double *) calloc(env->mip->n, DSIZE);
-            for (int j=0; j < env->sp->solutions[min_ind]->xlength; j++){
-               assert(env->sp->solutions[min_ind]->xind[j] < env->mip->n);
-               tmp_sol[env->sp->solutions[min_ind]->xind[j]] =
-                  env->sp->solutions[min_ind]->xval[j];
+            for (int j=0; j < best.xlength; j++){
+               assert(best.xind[j] < env->mip->n);
+               tmp_sol[best.xind[j]] = best.xval[j];
             }
             sym_set_col_solution(env, tmp_sol);
             FREE(tmp_sol);
             env->warm_start->has_ub = env->best_sol.has_sol = 
                env->warm_start->best_sol.has_sol = TRUE;
-            env->warm_start->ub = env->warm_start->best_sol.objval = min;
+            env->warm_start->ub = env->warm_start->best_sol.objval =
+               best.objval;
          }
+         FREE(env->warm_start->best_sol.xind);
+         FREE(env->warm_start->best_sol.xval);
       } else {
          /* Otherwise, check the env->warm_start->best_sol */
          if (check_solution(env, &env->warm_start->best_sol) <= 0){
