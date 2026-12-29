@@ -3155,35 +3155,26 @@ int prep_modified_cols_update_info(PREPdesc *P, int col_cnt, int *col_start,
 	    }
 	 }
       } else {
+	 /* the new value has to be within the bounds. This goes for IMPROVE_UB
+	    and IMPROVE_LB too: if a row implies an upper bound below the lower
+	    bound or the other way around, the problem is infeasible */
+	 if (fix_type != FIX_AGGREGATE &&
+	     (ub[col_ind] < fixed_bound - etol ||
+	      lb[col_ind] > fixed_bound + etol)){
+	    if (!impl_mode){
+	       stats->col_infeas_ind = col_ind;
+	       stats->row_infeas_ind = row_ind;
+	    }
+	    //printf("PI-12\n");
+	    termcode = PREP_INFEAS;
+	    can_iterate = FALSE;
+	    break;
+	 }
 	 if (fix_type != IMPROVE_LB){
-	    if (fix_type != FIX_AGGREGATE){
-	      if (ub[col_ind] < fixed_bound - etol){
-		if (!impl_mode){
-		  stats->col_infeas_ind = col_ind;
-		  stats->row_infeas_ind = row_ind;
-		}
-		//printf("PI-12\n");
-		termcode = PREP_INFEAS;
-		can_iterate = FALSE;
-		break;
-	      }
-	    }  
 	    ub[col_ind] = fixed_bound;     
 	    //(stats->bounds_tightened)++;
 	 }
 	 if (fix_type != IMPROVE_UB){
-	    if (fix_type != FIX_AGGREGATE){
-	      if (lb[col_ind] > fixed_bound + etol){
-		if (!impl_mode){
-		  stats->col_infeas_ind = col_ind;
-		  stats->row_infeas_ind = row_ind;
-		}
-		//printf("PI-13\n");
-		termcode = PREP_INFEAS;
-		can_iterate = FALSE;
-		break;
-	      }      
-	    }
 	    lb[col_ind] = fixed_bound;
 	 }
       }
