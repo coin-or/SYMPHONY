@@ -4684,8 +4684,9 @@ int prep_initialize_mipinfo(PREPdesc *P)
 
    //   printf("m, cont_row_num: %i\t%i\n", m, cont_row_cnt);
    if (bin_var_cnt){
+      /* there may be no row with a binary column */
       mip_inf->row_bin_den = (int)
-	 (bin_var_nz_cnt/bin_row_cnt) + 1;
+	 (bin_var_nz_cnt/MAX(bin_row_cnt, 1)) + 1;
 
       if (bin_var_cnt < n){
       	 mip_inf->row_bin_den = (int)(mip_inf->row_bin_den*
@@ -5442,7 +5443,7 @@ int prep_cleanup_desc(PREPdesc *P)
 
    if (binary_var_num){
       mip_inf->row_bin_den = (int)
-	 (binary_var_nz/bin_row_cnt) + 1;
+	 (binary_var_nz/MAX(bin_row_cnt, 1)) + 1;
 
       mip_inf->col_bin_den = (int)
 	 (binary_var_nz/binary_var_num) + 1;
