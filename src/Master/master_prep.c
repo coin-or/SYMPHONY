@@ -293,7 +293,7 @@ int prep_strengthen_cliques(PREPdesc *P)
    int i, j, k, new_m, new_nz, extended, dominated, fixed = 0;
    double start_time = wall_clock(NULL), max_seconds = P->params.time_limit;
 
-   if (n == 0 || m == 0 || !mip->matbeg){
+   if (n == 0 || m == 0 || mip->nz == 0 || !mip->matbeg){
       return(PREP_UNMODIFIED);
    }
 
