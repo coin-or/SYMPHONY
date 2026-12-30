@@ -220,6 +220,34 @@ static bool provesInfeasibility(int m, int n, const double *a,
 }
 
 /*===========================================================================*/
+
+static LPdata *loadTestLp(MIPdesc *mip)
+{
+   LPdata *lp_data = (LPdata *) calloc(1, sizeof(LPdata));
+   open_lp_solver(lp_data);
+   lp_data->mip = mip;
+   lp_data->n = mip->n;
+   lp_data->m = mip->m;
+   lp_data->nz = mip->nz;
+   size_lp_arrays(lp_data, FALSE, TRUE, mip->m, mip->n, mip->nz);
+   load_lp_prob(lp_data, FALSE, FALSE);
+   /* the slacks are computed from the rows' cut data, which don't exist */
+   free(lp_data->slacks);
+   lp_data->slacks = NULL;
+   return lp_data;
+}
+
+static void freeTestLp(LPdata *lp_data)
+{
+   lp_data->mip = NULL;
+   free(lp_data->rows);
+   lp_data->rows = NULL;
+   free_lp_arrays(lp_data);
+   close_lp_solver(lp_data);
+   free(lp_data);
+}
+
+/*===========================================================================*/
 /* get_dual_ray() on an LP with rows of all types and different scales. Clp
    masters of 2022 to 2026 return a wrong ray for it (coin-or/Clp#286). */
 
@@ -249,18 +277,7 @@ static void testDualRay()
    mip.rngval = rngval;
    mip.sense = sense;
 
-   LPdata *lp_data = (LPdata *) calloc(1, sizeof(LPdata));
-   open_lp_solver(lp_data);
-   lp_data->mip = &mip;
-   lp_data->n = mip.n;
-   lp_data->m = mip.m;
-   lp_data->nz = mip.nz;
-   size_lp_arrays(lp_data, FALSE, TRUE, mip.m, mip.n, mip.nz);
-   load_lp_prob(lp_data, FALSE, FALSE);
-   /* the slacks are computed from the rows' cut data, which don't exist */
-   free(lp_data->slacks);
-   lp_data->slacks = NULL;
-
+   LPdata *lp_data = loadTestLp(&mip);
    int iterd;
    OSIUNITTEST_ASSERT_ERROR(initial_lp_solve(lp_data, &iterd) == LP_OPTIMAL &&
 			    !get_dual_ray(lp_data), {}, "symphony",
@@ -279,12 +296,48 @@ static void testDualRay()
    OSIUNITTEST_ASSERT_ERROR(!get_dual_ray(lp_data), {}, "symphony",
 			    "dual ray: none after the LP became feasible");
 
-   lp_data->mip = NULL;
-   free(lp_data->rows);
-   lp_data->rows = NULL;
-   free_lp_arrays(lp_data);
-   close_lp_solver(lp_data);
-   free(lp_data);
+   freeTestLp(lp_data);
+}
+
+/*===========================================================================*/
+/* get_dual_ray() on an LP that is infeasible only by 2e-4 once x_0 is fixed
+   at 0. Clp finds that it is infeasible, but has no ray. */
+
+static void testDualRaySmallInfeasibility()
+{
+   int matbeg[4] = {0, 3, 6, 9};
+   int matind[9] = {0, 1, 2, 0, 1, 2, 0, 1, 2};
+   double matval[9] = {7, -2, -2, 8, 4, 1, 2, 1, 2};
+   double obj[3] = {9, 5, 8}, lb[3] = {0, 0, 0}, ub[3] = {1, 1, 1};
+   char sense[3] = {'G', 'L', 'L'};
+   double rhs[3] = {8.0002, 4, 3}, rngval[3] = {0, 0, 0};
+   double rlb[3] = {8.0002, -1e20, -1e20}, rub[3] = {1e20, 4, 3};
+   MIPdesc mip;
+   memset(&mip, 0, sizeof(MIPdesc));
+   mip.n = 3;
+   mip.m = 3;
+   mip.nz = 9;
+   mip.matbeg = matbeg;
+   mip.matind = matind;
+   mip.matval = matval;
+   mip.obj = obj;
+   mip.lb = lb;
+   mip.ub = ub;
+   mip.rhs = rhs;
+   mip.rngval = rngval;
+   mip.sense = sense;
+
+   LPdata *lp_data = loadTestLp(&mip);
+   int iterd, first = initial_lp_solve(lp_data, &iterd);
+   ub[0] = 0.0;
+   change_ub(lp_data, 0, ub[0]);
+   OSIUNITTEST_ASSERT_ERROR(first == LP_OPTIMAL &&
+			    dual_simplex(lp_data, &iterd) == LP_D_UNBOUNDED &&
+			    get_dual_ray(lp_data) &&
+			    provesInfeasibility(3, 3, matval, rlb, rub, lb, ub,
+						lp_data->raysol), {},
+			    "symphony", "dual ray: small infeasibility");
+   freeTestLp(lp_data);
 }
 
 /*===========================================================================*/
@@ -424,6 +477,8 @@ int main (int argc, const char *argv[])
 #ifdef SYM_TEST_DUAL_RAYS
   testingMessage( "Now testing dual rays\n\n" );
   OSIUNITTEST_CATCH_ERROR(testDualRay(), {}, "symphony", "dual ray");
+  OSIUNITTEST_CATCH_ERROR(testDualRaySmallInfeasibility(), {}, "symphony",
+			  "dual ray, small infeasibility");
   OSIUNITTEST_CATCH_ERROR(testTreeRays(), {}, "symphony", "tree rays");
 #endif
 

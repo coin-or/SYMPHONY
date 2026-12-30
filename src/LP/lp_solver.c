@@ -3750,8 +3750,9 @@ static int store_dual_ray(OsiXSolverInterface *si, const double *ray,
  * TRUE if lp_data->raysol holds a ray that proves it (see store_dual_ray())
  * and FALSE if there is none; then raysol must not be used.
  *
- * Clp can return a wrong ray when it scales the LP (coin-or/Clp#286). Then
- * a copy of the LP is solved without scaling, starting from the last basis.
+ * Clp can return a wrong ray when it scales the LP (coin-or/Clp#286), or
+ * none. Then a copy of the LP is solved without scaling, starting from the
+ * last basis.
 \*===========================================================================*/
 
 int get_dual_ray(LPdata *lp_data)
@@ -3784,6 +3785,26 @@ int get_dual_ray(LPdata *lp_data)
       if (ray){
 	 found = store_dual_ray(si, ray, lp_data->raysol);
 	 delete [] ray;
+      }
+      /* Clp has no ray if the infeasibility is small (e.g., 2e-4). Then use
+	 the row of the basis inverse of an infeasible basic variable. (The
+	 secondary status isn't 0 if there is no basis: with crossed bounds.) */
+      if (!found && clp.status() == 1 && clp.secondaryStatus() == 0){
+	 clp.dual(0, 1); /* keeps the factorization */
+	 const int m = clp.numberRows(), n = clp.numberColumns();
+	 std::vector<double> row(m);
+	 for (int i = 0; clp.status() == 1 && i < m && !found; i++){
+	    const int j = clp.pivotVariable()[i];
+	    const double x = j < n ? clp.primalColumnSolution()[j] :
+	       clp.primalRowSolution()[j-n];
+	    const double lo = j < n ? clp.columnLower()[j] : clp.rowLower()[j-n];
+	    const double up = j < n ? clp.columnUpper()[j] : clp.rowUpper()[j-n];
+	    if (x < lo - clp.primalTolerance() || x > up + clp.primalTolerance()){
+	       clp.getBInvRow(i, row.data());
+	       found = store_dual_ray(si, row.data(), lp_data->raysol);
+	    }
+	 }
+	 clp.finish(1);
       }
    }
 #endif
