@@ -977,10 +977,12 @@ int start_node(tm_prob *tm, int thread_num)
    while (get_next){
       /* The node becomes active in the same step in which it leaves the list.
 	 Otherwise, other threads could see it in neither place, and take the
-	 search for finished or the lower bound for higher than it is. */
+	 search for finished or the lower bound for higher than it is. Once
+	 the search is stopped, the threads put their unfinished nodes back in
+	 the list, so don't take any more nodes from it. */
 #pragma omp critical (tree_update)
 {
-      best_node = del_best_node(tm);
+      best_node = tm->termcode == TM_UNFINISHED ? del_best_node(tm) : NULL;
       if (best_node != NULL){
 #ifdef SYM_COMPILE_IN_LP
 	 tm->active_nodes[thread_num] = best_node;
