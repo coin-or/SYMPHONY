@@ -4118,6 +4118,11 @@ int find_tree_lb(tm_prob *tm)
 	 }
       }
 #endif
+      /* The nodes left can all be worse than the best solution, if none of
+	 them has been pruned yet */
+      if (tm->has_ub){
+	 lb = MIN(lb, tm->ub);
+      }
    } else {
       /* there are no more nodes left. Without an upper bound, tm->ub is
 	 infinite: report 0 for an infeasible problem. */
