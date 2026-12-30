@@ -572,7 +572,10 @@ OPENMP_ATOMIC_WRITE
 	    tm->termcode = tm->termcodes[thread_num] = SOMETHING_DIED;
 	 }
 
-         if (nodes_left(tm) == 0 && tm->stat.analyzed > 0){
+         /* Idle threads come here all the time, so take the lock only if there
+	    seem to be no nodes left */
+         if (tm->samephase_candnum == 0 && tm->active_node_num == 0 &&
+	     nodes_left(tm) == 0 && tm->stat.analyzed > 0){
 	    tm->termcodes[thread_num] = TM_FINISHED;
 	    break;
 	 }
