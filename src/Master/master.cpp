@@ -1894,7 +1894,7 @@ static int sym_solve_problem(sym_environment *env)
 SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
 {
 
-   int i, change_type;
+   int i, c, change_type;
    int node_limit, analyzed, depth, index, rated, level, level_rated;
    cut_data **upd_cuts;
    int loc, ws_cnum, cut_num = 0, *cut_ind = NULL, *tmp_ind = NULL;
@@ -2008,8 +2008,15 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
          ws_free_bound_changes(env->warm_start->rootnode);
       }
 
-      for(i = 0; i < env->mip->change_num; i++){
-	 change_type = env->mip->change_type[i];
+      /* The loop over the changes has its own index: the loops below use i */
+      for(c = 0; c < env->mip->change_num; c++){
+	 change_type = env->mip->change_type[c];
+	 /* Each change trims the tree and renumbers its cuts again, so start
+	    from no registered cuts */
+	 cut_num = 0;
+	 FREE(cut_ind);
+	 FREE(tmp_ind);
+	 FREE(cru_vars);
 	 if(change_type == RHS_CHANGED || change_type == COL_BOUNDS_CHANGED || 
 	    change_type == OBJ_COEFF_CHANGED || change_type == COLS_ADDED){
 
