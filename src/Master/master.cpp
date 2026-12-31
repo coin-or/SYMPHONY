@@ -14,6 +14,7 @@
 
 #define COMPILING_FOR_MASTER
 
+#include <ctype.h>
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -5527,13 +5528,10 @@ SYMPHONYLIB_EXPORT int sym_set_warm_start (sym_environment *env,
 SYMPHONYLIB_EXPORT int sym_set_int_param(sym_environment *env, const char *key,
                                          int value)
 {
-   int termcode;
-   char *line = (char*)malloc(CSIZE*(MAX_LINE_LENGTH+1));
-   sprintf(line, "%s %d", key, value);  
-   termcode = sym_set_param(env, line);
-   FREE(line);
+   char str[32];
 
-   return(termcode);
+   sprintf(str, "%d", value);
+   return(sym_set_str_param(env, key, str));
 }
 
 /*===========================================================================*/
@@ -5542,13 +5540,12 @@ SYMPHONYLIB_EXPORT int sym_set_int_param(sym_environment *env, const char *key,
 SYMPHONYLIB_EXPORT int sym_set_dbl_param(sym_environment *env, const char *key,
                                          double value)
 {
-   int termcode;
-   char *line = (char*)malloc(CSIZE*(MAX_LINE_LENGTH+1));
-   sprintf(line, "%s %.30f", key, value);  
-   termcode = sym_set_param(env, line);
-   FREE(line);
+   /* 17 significant digits give value back exactly (%.30f gave 0 for
+      |value| < 1e-30 and overran the line for |value| > 1e224) */
+   char str[32];
 
-   return(termcode);
+   sprintf(str, "%.17g", value);
+   return(sym_set_str_param(env, key, str));
 }
 
 /*===========================================================================*/
@@ -5558,8 +5555,9 @@ SYMPHONYLIB_EXPORT int sym_set_str_param(sym_environment *env, const char *key,
                                          const char *value)
 {
    int termcode;
-   char *line = (char*)malloc(CSIZE*(MAX_LINE_LENGTH+1));
-   sprintf(line, "%s %s", key, value);  
+   /* sym_set_param() refuses a key or value longer than MAX_LINE_LENGTH */
+   char *line = (char*)malloc(CSIZE*(strlen(key) + strlen(value) + 2));
+   sprintf(line, "%s %s", key, value);
    termcode = sym_set_param(env, line);
    FREE(line);
    
@@ -7321,10 +7319,37 @@ SYMPHONYLIB_EXPORT double sym_wall_clock(double *T)
 /*===========================================================================*/
 /*===========================================================================*/
 
+/* Copies the next word of *s (the characters up to white space) into word,
+   which has room for MAX_LINE_LENGTH characters, and moves *s past it.
+   Returns FALSE, with word empty, if the word is longer. */
+
+static int next_word(const char **s, char *word)
+{
+   const char *p = *s;
+   size_t len;
+
+   while (*p && isspace((unsigned char) *p)){
+      p++;
+   }
+   for (len = 0; p[len] && !isspace((unsigned char) p[len]); len++);
+   *s = p + len;
+   if (len > MAX_LINE_LENGTH){
+      word[0] = 0;
+      return(FALSE);
+   }
+   memcpy(word, p, len);
+   word[len] = 0;
+   return(TRUE);
+}
+
+/*===========================================================================*/
+/*===========================================================================*/
+
 SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
 {
    int i;
    char key[MAX_LINE_LENGTH +1], value[MAX_LINE_LENGTH +1];
+   const char *rest = line;
    double timeout;
    str_int colgen_str[COLGEN_STR_SIZE] = COLGEN_STR_ARRAY;
    str_int compare_can_str[COMPARE_CAN_STR_SIZE] = COMPARE_CAN_STR_ARRAY;
@@ -7335,9 +7360,18 @@ SYMPHONYLIB_EXPORT int sym_set_param(sym_environment *env, char *line)
    dg_params *dg_par = &env->par.dg_par;
    prep_params *prep_par = &env->par.prep_par;
 
-   strcpy(key,"");
-   sscanf(line,"%s%s", key, value);
-   
+   /* the key and the value: the first two words of the line */
+   if (!next_word(&rest, key)){
+      printf("sym_set_param(): ignoring a key longer than %i characters\n",
+	     MAX_LINE_LENGTH);
+      return(FUNCTION_TERMINATED_ABNORMALLY);
+   }
+   if (!next_word(&rest, value)){
+      printf("sym_set_param(): ignoring %s: its value is longer than %i "
+	     "characters\n", key, MAX_LINE_LENGTH);
+      return(FUNCTION_TERMINATED_ABNORMALLY);
+   }
+
    /***********************************************************************
     ***                    Global parameters                            ***
     ***********************************************************************/
