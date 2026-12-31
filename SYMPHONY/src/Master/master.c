@@ -1784,6 +1784,39 @@ int sym_solve(sym_environment *env)
 }
 
 /*===========================================================================*/
+/*===========================================================================*\
+ * Returns why sym_warm_solve() cannot use the warm start for the changes
+ * made since the last solve, or NULL if it can.
+\*===========================================================================*/
+
+static const char *ws_cannot_resolve(sym_environment *env)
+{
+   int i;
+
+   for (i = 0; i < env->mip->change_num; i++){
+      switch (env->mip->change_type[i]){
+       case OBJ_COEFF_CHANGED:
+	 if (env->par.lp_par.do_reduced_cost_fixing &&
+	     !env->par.multi_criteria){
+	    return("objective changes when reduced cost fixing is on");
+	 }
+	 break;
+       case RHS_CHANGED:
+       case COL_BOUNDS_CHANGED:
+       case COLS_ADDED:
+	 if (env->par.lp_par.cgl.generate_cgl_cuts){
+	    return("right-hand side or column changes when cuts exist");
+	 }
+	 break;
+       default:
+	 return("this type of change");
+      }
+   }
+
+   return(NULL);
+}
+
+/*===========================================================================*/
 /*===========================================================================*/
 int sym_warm_solve(sym_environment *env)
 {
@@ -1795,6 +1828,7 @@ int sym_warm_solve(sym_environment *env)
    /* first check for the updates! */
    char *cru_vars = NULL; 
    double etol = 1e-04;
+   const char *reason;
    if(env->par.tm_par.keep_description_of_pruned != KEEP_IN_MEMORY){
 
       return(sym_solve(env));
@@ -1802,6 +1836,18 @@ int sym_warm_solve(sym_environment *env)
    }else{
       
       if (env->warm_start){
+	 /* If the warm start cannot be used for the changes, solve from
+	    scratch, as without a warm start. Decide before anything is
+	    changed: returning here without solving left the status and
+	    solution of the last solve, and the warm start flag on, so that
+	    the next sym_solve() searched the old tree. */
+	 if ((reason = ws_cannot_resolve(env))){
+	    if (env->par.verbosity >= 0){
+	       printf("sym_warm_solve(): SYMPHONY can not use the warm start "
+		      "for %s; solving from scratch\n", reason);
+	    }
+	    return(sym_solve(env));
+	 }
 	 env->par.tm_par.warm_start = TRUE;
       } else {
 	return(sym_solve(env));
@@ -1839,20 +1885,6 @@ int sym_warm_solve(sym_environment *env)
 	 change_type = env->mip->change_type[i];
 	 if(change_type == RHS_CHANGED || change_type == COL_BOUNDS_CHANGED || 
 	    change_type == OBJ_COEFF_CHANGED || change_type == COLS_ADDED){
-	    if(change_type == OBJ_COEFF_CHANGED){
-	       if(env->par.lp_par.do_reduced_cost_fixing && !env->par.multi_criteria){		 
-		  printf("sym_warm_solve(): SYMPHONY can not resolve for the\n");
-		  printf("obj coeff change when reduced cost fixing is on,"); 
-		  printf("for now!\n"); 
-		  return(FUNCTION_TERMINATED_ABNORMALLY);   
-	       }
-	    } else{
-	       if(env->par.lp_par.cgl.generate_cgl_cuts){
-		  printf("sym_warm_solve(): SYMPHONY can not resolve for the\n");
-		  printf("rhs or column bounds change when cuts exist, for now!\n"); 
-		  return(FUNCTION_TERMINATED_ABNORMALLY);
-	       } 
-	    }
 	    if(!env->mip->cru_vars_num){
 	       analyzed = env->warm_start->stat.analyzed;
 	       depth = env->warm_start->stat.max_depth;
@@ -1962,10 +1994,6 @@ int sym_warm_solve(sym_environment *env)
 	       FREE(env->mip->cru_vars);
 	       env->mip->cru_vars_num = 0;
 	    }
-	 } else{
-	    printf("sym_warm_solve():");
-	    printf("Unable to re-solve this type of modification,for now!\n");
-	    return(FUNCTION_TERMINATED_ABNORMALLY); 
 	 }
       }      
    }
