@@ -1914,6 +1914,8 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
          return(sym_solve(env));
       }
       
+      /* The bound of the warm-start tree has no objective constant, but
+         env->ub has it when the solve starts (see ws_obj_constant()) */
       if(env->mip->change_num){
          env->has_ub = env->has_ub_estimate =
             env->best_sol.has_sol = FALSE;
@@ -1921,7 +1923,7 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
          env->lb = env->warm_start->lb = -MAXDOUBLE;
       } else {
          env->has_ub = env->warm_start->has_ub;
-         env->ub = env->warm_start->ub;
+         env->ub = env->warm_start->ub + ws_obj_constant(env);
          env->lb = env->warm_start->lb;
       }
 
@@ -1979,9 +1981,9 @@ SYMPHONYLIB_EXPORT int sym_warm_solve(sym_environment *env)
             env->has_ub = env->has_ub_estimate = 
                env->warm_start->has_ub = 
                env->warm_start->best_sol.has_sol = TRUE;
-            env->ub = env->ub_estimate = 
-               env->warm_start->ub =
-               env->warm_start->best_sol.objval;
+            env->warm_start->ub = env->warm_start->best_sol.objval;
+            env->ub = env->ub_estimate =
+               env->warm_start->best_sol.objval + ws_obj_constant(env);
             FREE(env->best_sol.xind);
             FREE(env->best_sol.xval);
             memcpy(&env->best_sol, &env->warm_start->best_sol, sizeof(lp_sol));
