@@ -22,8 +22,9 @@
  * the user's problem is kept aside. After the solve, sym_papilo_postsolve()
  * maps the solutions back to the user's problem with PaPILO's postsolve,
  * re-solves the LP over the continuous variables with the integer variables
- * fixed (PaPILO's postsolve can leave small violations), and makes the
- * user's problem the working problem again.
+ * fixed where PaPILO's postsolve has left violations or the search stopped
+ * before proving optimality, and makes the user's problem the working
+ * problem again.
 \*===========================================================================*/
 
 #include <cmath>
@@ -49,6 +50,14 @@
    || defined(__OSI_VOL__) || defined(__OSI_DYLP__) || defined(__OSI_GLPK__)
 #define PAPILO_CLEANUP_LP
 #endif
+
+/* After a search that proved optimality, a postsolved solution that violates
+   the problem by at most this, with the integer variables rounded, is kept as
+   it is: the clean-up LP's solution would only be feasible to the LP solver's
+   tolerances, which are larger. After a search that stopped early, the LP
+   always runs, as it can also improve the continuous part of a solution that
+   a heuristic found. */
+#define PAPILO_CLEANUP_TOL 1e-9
 
 /* What a solve that uses PaPILO keeps until sym_papilo_postsolve() */
 struct sym_papilo_data{
@@ -111,12 +120,117 @@ static void set_papilo_params(papilo::Presolve<double> &presolve,
 
 /*===========================================================================*/
 
+/* One orientation of a matrix (beg, ind, val: the rows or the columns, with
+   their indices sorted) in PaPILO's storage, laid out as
+   MatrixBuffer::buildCSR() and buildCSC() lay it out, with spare room after
+   each nonempty row as SparseStorage::computeRowAlloc() gives it */
+
+static void store_sparse(papilo::SparseStorage<double> &st, int nmajor,
+			 const std::vector<int> &beg,
+			 const std::vector<int> &ind,
+			 const std::vector<double> &val)
+{
+   double *v = st.getValues();
+   int *c = st.getColumns();
+   papilo::IndexRange *range = st.getRowRanges();
+   int i, k, p = 0;
+
+   for (i = 0; i < nmajor; i++){
+      range[i].start = p;
+      for (k = beg[i]; k < beg[i + 1]; k++){
+	 v[p] = val[k];
+	 c[p++] = ind[k];
+      }
+      range[i].end = p;
+      if (p != range[i].start){
+	 int size = p - range[i].start;
+	 p += st.computeRowAlloc(size) - size;
+      }
+   }
+   range[nmajor].start = range[nmajor].end = st.getNAlloc();
+}
+
+/*===========================================================================*/
+
+/* The matrix of mip, without explicit zeros, as the constraint matrix of
+   prob. ProblemBuilder would first link every entry into a row-major and a
+   column-major search tree, which on dense problems takes longer than
+   PaPILO's presolve itself (as on MibS's subproblems of the XU instances,
+   nine tenths nonzero); two counting sorts give the same storage directly. */
+
+static void set_papilo_matrix(papilo::Problem<double> &prob, MIPdesc *mip)
+{
+   int i, j, k, n = mip->n, m = mip->m, nz = 0;
+   std::vector<int> rbeg(m + 1, 0), cbeg(n + 1, 0);
+
+   /* the rows, from the columns */
+   for (j = 0; j < n; j++){
+      for (k = mip->matbeg[j]; k < mip->matbeg[j + 1]; k++){
+	 if (mip->matval[k] != 0.0){
+	    rbeg[mip->matind[k] + 1]++;
+	    nz++;
+	 }
+      }
+   }
+   for (i = 0; i < m; i++){
+      rbeg[i + 1] += rbeg[i];
+   }
+   std::vector<int> rind(nz), pos(rbeg.begin(), rbeg.end() - 1);
+   std::vector<double> rval(nz);
+   for (j = 0; j < n; j++){
+      for (k = mip->matbeg[j]; k < mip->matbeg[j + 1]; k++){
+	 if (mip->matval[k] != 0.0){
+	    int p = pos[mip->matind[k]]++;
+	    rind[p] = j;
+	    rval[p] = mip->matval[k];
+	 }
+      }
+   }
+
+   /* the columns again, from the rows, so that their row indices are sorted */
+   for (k = 0; k < nz; k++){
+      cbeg[rind[k] + 1]++;
+   }
+   for (j = 0; j < n; j++){
+      cbeg[j + 1] += cbeg[j];
+   }
+   std::vector<int> cind(nz);
+   std::vector<double> cval(nz);
+   pos.assign(cbeg.begin(), cbeg.end() - 1);
+   for (i = 0; i < m; i++){
+      for (k = rbeg[i]; k < rbeg[i + 1]; k++){
+	 int p = pos[rind[k]]++;
+	 cind[p] = i;
+	 cval[p] = rval[k];
+      }
+   }
+
+   papilo::SparseStorage<double>
+      csr(m, n, nz, papilo::SparseStorage<double>::DEFAULT_SPARE_RATIO,
+	  papilo::SparseStorage<double>::DEFAULT_MIN_INTER_ROW_SPACE),
+      csc(n, m, nz, papilo::SparseStorage<double>::DEFAULT_SPARE_RATIO,
+	  papilo::SparseStorage<double>::DEFAULT_MIN_INTER_ROW_SPACE);
+   store_sparse(csr, m, rbeg, rind, rval);
+   store_sparse(csc, n, cbeg, cind, cval);
+
+   /* with the row sides and flags that ProblemBuilder::build() set */
+   papilo::ConstraintMatrix<double> &built = prob.getConstraintMatrix();
+   prob.setConstraintMatrix(papilo::ConstraintMatrix<double>{
+	 std::move(csr), std::move(csc), built.getLeftHandSides(),
+	 built.getRightHandSides(), built.getRowFlags()});
+}
+
+/*===========================================================================*/
+
+/* The user's problem as a PaPILO problem: ProblemBuilder for everything but
+   the matrix, which set_papilo_matrix() stores */
+
 static papilo::Problem<double> mip_to_papilo(MIPdesc *mip)
 {
    papilo::ProblemBuilder<double> pb;
    int i, j, n = mip->n, m = mip->m;
 
-   pb.reserve(mip->matbeg[n], m, n);
+   pb.reserve(0, m, n);
    pb.setNumCols(n);
    pb.setNumRows(m);
    for (j = 0; j < n; j++){
@@ -130,9 +244,6 @@ static papilo::Problem<double> mip_to_papilo(MIPdesc *mip)
 	 pb.setColUb(j, mip->ub[j]);
       }
       pb.setColIntegral(j, mip->is_int[j] ? true : false);
-      pb.addColEntries(j, mip->matbeg[j + 1] - mip->matbeg[j],
-		       mip->matind + mip->matbeg[j],
-		       mip->matval + mip->matbeg[j]);
    }
    pb.setObjOffset(0.0);
    for (i = 0; i < m; i++){
@@ -154,7 +265,9 @@ static papilo::Problem<double> mip_to_papilo(MIPdesc *mip)
 	 pb.setRowRhs(i, up);
       }
    }
-   return pb.build();
+   papilo::Problem<double> prob = pb.build();
+   set_papilo_matrix(prob, mip);
+   return prob;
 }
 
 /*===========================================================================*/
@@ -292,12 +405,15 @@ static double max_violation(MIPdesc *mip, const std::vector<double> &x)
 /*===========================================================================*/
 
 /* Make x, a solution of the user's problem from PaPILO's postsolve, exactly
-   integer, and re-solve the LP over the continuous variables with the integer
-   variables fixed, as PaPILO's postsolve can leave small violations. Keeps x
-   (with the integer variables rounded) if the LP has no optimal solution.
-   Returns TRUE if the LP was solved. */
+   integer and re-solve the LP over the continuous variables with the integer
+   variables fixed, as PaPILO's postsolve can leave small violations; if the
+   search proved optimality (optimal), only if x then violates the problem by
+   more than PAPILO_CLEANUP_TOL. Keeps x (with the integer variables rounded)
+   if it needs no LP or the LP has no optimal solution. Returns TRUE if the LP
+   was solved. */
 
-static int cleanup_solution(MIPdesc *mip, std::vector<double> &x)
+static int cleanup_solution(MIPdesc *mip, std::vector<double> &x,
+			    int optimal)
 {
    int j, n = mip->n, has_cont = FALSE;
 
@@ -309,7 +425,8 @@ static int cleanup_solution(MIPdesc *mip, std::vector<double> &x)
 	 has_cont = TRUE;
       }
    }
-   if (!has_cont || mip->m == 0){
+   if (!has_cont || mip->m == 0 ||
+       (optimal && max_violation(mip, x) <= PAPILO_CLEANUP_TOL)){
       return(FALSE);
    }
 
@@ -409,14 +526,15 @@ static void store_solution(MIPdesc *mip, const std::vector<double> &x,
 
 /*===========================================================================*/
 
-/* Postsolve and repair x, report it and store it as the best solution */
+/* Repair x, a postsolved solution (see cleanup_solution()), report it and
+   store it as the best solution */
 
 static void finish_best_solution(sym_environment *env, MIPdesc *user,
-				 std::vector<double> &x)
+				 std::vector<double> &x, int optimal)
 {
    int verbosity = env->par.verbosity;
    double before = max_violation(user, x);
-   int lp = cleanup_solution(user, x);
+   int lp = cleanup_solution(user, x, optimal);
    double after = max_violation(user, x);
    lp_sol *sol = &(env->best_sol);
 
@@ -535,7 +653,7 @@ int sym_papilo_presolve(sym_environment *env)
       std::vector<double> x;
       int ok = postsolve_solution(pd, 0, 0, NULL, NULL, x);
       if (ok){
-	 finish_best_solution(env, user, x);
+	 finish_best_solution(env, user, x, TRUE);
       }
       delete pd;
       return(ok ? PREP_SOLVED : 0);
@@ -569,13 +687,15 @@ int sym_papilo_postsolve(sym_environment *env)
     */
    MIPdesc *red = env->orig_mip ? env->orig_mip : env->mip;
    std::vector<double> x;
+   /* the status of the search, which sym_solve_problem() has set */
+   int optimal = env->termcode == TM_OPTIMAL_SOLUTION_FOUND;
 
    /* a solution stored before the solve that the search did not improve on
       is in the user's problem's space already */
    if (env->best_sol.has_sol && !env->best_sol_from_before){
       if (postsolve_solution(pd, red->n, env->best_sol.xlength,
 			     env->best_sol.xind, env->best_sol.xval, x)){
-	 finish_best_solution(env, user, x);
+	 finish_best_solution(env, user, x, optimal);
       }else{
 	 printf("Warning: PaPILO's postsolve failed; no solution\n");
 	 FREE(env->best_sol.xind);
@@ -590,7 +710,7 @@ int sym_papilo_postsolve(sym_environment *env)
       for (i = 0; i < env->sp->num_solutions; i++){
 	 sp_solution *s = env->sp->solutions[i];
 	 if (postsolve_solution(pd, red->n, s->xlength, s->xind, s->xval, x)){
-	    cleanup_solution(user, x);
+	    cleanup_solution(user, x, optimal);
 	    store_solution(user, x, &(s->xlength), &(s->xind), &(s->xval),
 			   &(s->objval));
 	 }
