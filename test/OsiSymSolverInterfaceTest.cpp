@@ -507,7 +507,8 @@ void OsiSymSolverInterfaceUnitTest( const std::string & mpsDir, const std::strin
     OSIUNITTEST_ASSERT_ERROR(m.isProvenOptimal() && eq(m.getObjValue(), 3089), {}, "symphony", "warm solve statistics: optimum of the warm solve");
     OSIUNITTEST_ASSERT_ERROR(eq(m.getDualBound(), 3089), {}, "symphony", "warm solve statistics: dual bound of the warm solve");
     OSIUNITTEST_ASSERT_ERROR(m.getLpIterationCount() == 0, {}, "symphony", "warm solve statistics: LP iterations of the warm solve");
-    
+  }
+  
   // A warm solve after a change, with the warm-start tree trimmed and holding cuts, finds the
   // optimum of the changed problem (sym_warm_solve() started over at the first change with
   // stale cut data, and crashed). With two kinds of change (objective and column bounds),
