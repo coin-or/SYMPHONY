@@ -1,5 +1,41 @@
 ## CHANGELOG
 
+### Release 5.6.20
+  * **Warm starting and sensitivity analysis:** Fix `keep_warm_start 0` and
+    `sensitivity_analysis 0`; fall back to a cold solve when a warm start
+    cannot be used; discard stale bound changes in a kept tree; keep the tree
+    consistent with preprocessing and pruned children; disable reliability
+    branching where it is unsupported (sensitivity analysis or
+    `branch_on_cuts`); and avoid using the cutoff in probing when the objective
+    can change.
+  * **Solution handling:** Preserve solutions set with
+    `sym_set_col_solution()` after loading, report their correct values and
+    status after preprocessing, do not report them as optimal when the primal
+    bound is below them, and display stored solutions without overwriting them.
+  * **Objective handling:** Preserve objective constants through
+    preprocessing, add `obj_offset` once, use the correct sign for fixed
+    variables in maximization, and read the objective sense and constant
+    correctly from LP files.
+  * **Preprocessing:** Fix bounds for ranged rows and integer variables,
+    duplicate-row handling, restoration of the user's `>=` rows after solves
+    at low `prep_level`, and objective-granularity detection across repeated
+    solves.
+  * **LP interface and termination:** Correct ranged-row conversion and
+    new-row range handling (with tests); handle Clp time/iteration limits,
+    hot-start failures, and primal give-up correctly; keep interrupted node
+    bounds; avoid pruning strong-branching children at the time limit; and do
+    not report errors at the last open node as a completed solve.
+  * **Branching, cuts, and heuristics:** Measure pseudocost updates from the
+    parent's LP value; fix out-of-bounds branching counters and `cstat`/`rstat`
+    arrays; keep user cut candidates with built-in variable rules; fix
+    duplicate-cut detection, Gomory cut-length limits, and cut-list clearing;
+    only tighten bounds from finite bounds; ignore CglProbing placeholder
+    bounds; fix maximization rounding and local search heuristics; and fix
+    parameter, thread-safety, and memory-leak issues.
+  * **Build and documentation:** Detect `pwd.h` portably, pass
+    `SENSITIVITY_ANALYSIS` to application builds, update CI workflows, fix the
+    manual link, and update copyright years.
+
 ### Release 5.6.19
   * Fix unicode caracters in documentation
   * Update documentation
