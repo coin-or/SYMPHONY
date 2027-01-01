@@ -1983,6 +1983,113 @@ nodes analyzed so far.
 \ed
 \vspace{1ex}
 
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% sym_get_lp_iteration_count
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\functiondef{sym\_get\_lp\_iteration\_count}
+\mysindex{f}{sym\_get\_lp\_iteration\_count}
+\begin{verbatim}
+int sym_get_lp_iteration_count(sym_environment *env, int *iterations)
+\end{verbatim}
+
+\bd
+\describe
+
+This routine is used to get the number of simplex iterations of the LP
+relaxations of the nodes in the last solve (not those of strong branching or
+the primal heuristics). A warm solve counts only its own iterations.
+
+\args
+
+\bt{llp{250pt}}
+{\tt sym\_environment *env} & IN & Pointer to the SYMPHONY environment.\\
+{\tt int *iterations} & OUT & Pointer to an integer indicating the number of
+simplex iterations.\\
+\et
+
+\returns
+
+\bt{lp{317pt}}
+{\tt FUNCTION\_TERMINATED\_NORMALLY} & Function invoked successfully.\\
+\et  
+\ed
+\vspace{1ex}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% sym_get_dual_bound
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\functiondef{sym\_get\_dual\_bound}
+\mysindex{f}{sym\_get\_dual\_bound}
+\begin{verbatim}
+int sym_get_dual_bound(sym_environment *env, double *bound)
+\end{verbatim}
+
+\bd
+\describe
+
+This routine is used to get the bound on the objective value that the last
+solve proved: a lower bound for a minimization problem and an upper bound for
+a maximization problem, with the problem's constant, as {\tt
+sym\_get\_obj\_val()} gives the objective value. It is the optimal value if
+the solve found an optimal solution, infinity (minus infinity for
+maximization) if it found the problem infeasible, and minus infinity
+(infinity for maximization) if nothing is known, for instance if the solve
+stopped before processing the root node.
+
+\args
+
+\bt{llp{250pt}}
+{\tt sym\_environment *env} & IN & Pointer to the SYMPHONY environment.\\
+{\tt double *bound} & OUT & Pointer to a double indicating the bound.\\
+\et
+
+\returns
+
+\bt{lp{317pt}}
+{\tt FUNCTION\_TERMINATED\_NORMALLY} & Function invoked successfully.\\
+\et  
+\ed
+\vspace{1ex}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+% sym_get_solve_time
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+\functiondef{sym\_get\_solve\_time}
+\mysindex{f}{sym\_get\_solve\_time}
+\begin{verbatim}
+int sym_get_solve_time(sym_environment *env, double *cpu_time,
+                       double *wall_time)
+\end{verbatim}
+
+\bd
+\describe
+
+This routine is used to get the time the last solve took: the CPU time of
+its branch and cut (the sum of the times listed under LP/CG and cut pool
+timing in the statistics SYMPHONY prints) and its wall clock time. Either
+pointer may be {\tt NULL}.
+
+\args
+
+\bt{llp{250pt}}
+{\tt sym\_environment *env} & IN & Pointer to the SYMPHONY environment.\\
+{\tt double *cpu\_time} & OUT & Pointer to a double indicating the CPU time
+of the branch and cut, in seconds.\\
+{\tt double *wall\_time} & OUT & Pointer to a double indicating the wall
+clock time of the solve, in seconds.\\
+\et
+
+\returns
+
+\bt{lp{317pt}}
+{\tt FUNCTION\_TERMINATED\_NORMALLY} & Function invoked successfully.\\
+\et  
+\ed
+\vspace{1ex}
+
 \ed
 
 \newpage
@@ -3163,6 +3270,12 @@ getPrimalBound & sym\_get\_primal\_bound &
 get the primal upper bound. \\ \hline \hline
 getIterationCount & sym\_get\_iteration\_count &
 get the number of the analyzed tree nodes. \\ \hline \hline
+getLpIterationCount & sym\_get\_lp\_iteration\_count &
+get the number of simplex iterations of the node LPs. \\ \hline \hline
+getDualBound & sym\_get\_dual\_bound &
+get the bound on the objective value that the solve proved. \\ \hline \hline
+getSolveTime & sym\_get\_solve\_time &
+get the wall clock or CPU time of the solve. \\ \hline \hline
 setObjCoeff & sym\_set\_obj\_coeff & 
 set the objective function vector. \\ \hline \hline
 setObj2Coeff & sym\_set\_obj2\_coeff & 

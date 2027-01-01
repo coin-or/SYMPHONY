@@ -289,6 +289,12 @@ SYMPHONYLIB_EXPORT int sym_get_primal_bound(sym_environment *env,
                                                 double *ub);
 SYMPHONYLIB_EXPORT int sym_get_iteration_count(sym_environment *env,
                                                    int *numnodes);
+SYMPHONYLIB_EXPORT int sym_get_lp_iteration_count(sym_environment *env,
+                                                      int *iterations);
+SYMPHONYLIB_EXPORT int sym_get_dual_bound(sym_environment *env, double *bound);
+SYMPHONYLIB_EXPORT int sym_get_solve_time(sym_environment *env,
+                                              double *cpu_time,
+                                              double *wall_time);
 SYMPHONYLIB_EXPORT int sym_set_obj_coeff(sym_environment *env,
                                              int index, double value);
 SYMPHONYLIB_EXPORT int sym_set_obj2_coeff(sym_environment *env,
