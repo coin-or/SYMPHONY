@@ -905,7 +905,9 @@ static int sym_solve_problem(sym_environment *env)
    if (env->par.tm_par.max_active_nodes < 0){
       if (!env->par.tm_par.rs_mode_enabled){
 #ifdef _OPENMP
-	 env->par.tm_par.max_active_nodes = omp_get_num_procs();
+	 /* Respect a thread count set with omp_set_num_threads() (the unit
+	    tests ask for one thread) or by OMP_NUM_THREADS. */
+	 env->par.tm_par.max_active_nodes = omp_get_max_threads();
 	 PRINT(env->par.verbosity, 0,
 	       ("Automatically setting number of threads to %d\n\n",
 		env->par.tm_par.max_active_nodes));
