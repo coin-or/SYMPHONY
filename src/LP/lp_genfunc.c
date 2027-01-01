@@ -775,6 +775,13 @@ OPENMP_ATOMIC_UPDATE
 #endif
    }
    
+#ifdef SYM_COMPILE_IN_LP
+   /* Another thread has stopped the search, and the node isn't finished. Put it
+      back in the list of candidates: otherwise find_tree_lb() would leave it
+      out, and the lower bound could be above the optimal value. */
+   insert_new_node(p->tm, p->tm->active_nodes[p->proc_index]);
+#endif
+
    comp_times->lp += used_time(&p->tt);
 
    return(FUNCTION_TERMINATED_NORMALLY);

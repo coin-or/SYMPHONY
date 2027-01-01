@@ -468,6 +468,8 @@ int send_lp_data_u(sym_environment *env, int sender)
 
       if ((tm->lpp[i]->has_ub = env->has_ub)){
 	 tm->lpp[i]->ub = env->ub;
+      }else{
+	 tm->lpp[i]->ub = SYM_INFINITY; /* see sym_solve_problem() */
       }
       
       if (env->par.multi_criteria){
