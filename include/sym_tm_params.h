@@ -60,6 +60,7 @@ typedef struct TM_PARAMS{
    int         warm_start_node_level;
    double      warm_start_node_level_ratio;
    double      warm_start_node_ratio;
+   int         warm_start_resolve_leaves;
    int         logging;
    int         logging_interval;
    int         status_interval;
