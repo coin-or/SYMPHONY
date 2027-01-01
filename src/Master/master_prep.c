@@ -101,6 +101,24 @@ int sym_presolve(sym_environment *env)
       termcode = prep_solve_desc(P);
    }
 
+   /*
+    * If preprocessing failed, solve the problem as it was. The copy has no
+    * mip_inf, which the heuristics and branching use: fill it in, as for
+    * prep_level 0.
+    */
+   if (termcode == PREP_OTHER_ERROR && P->orig_mip){
+      free_prep_desc(P); /* frees the arrays of env->prep_mip, too */
+      FREE(env->prep_mip);
+      env->mip = env->orig_mip;
+      env->orig_mip = 0;
+      P = (PREPdesc *)calloc(1, sizeof(PREPdesc));
+      P->mip = env->mip;
+      P->params = env->par.prep_par;
+      P->params.level = 0;
+      P->params.reduce_mip = FALSE;
+      termcode = prep_solve_desc(P);
+   }
+
    if(termcode == PREP_SOLVED){
       env->best_sol.has_sol = TRUE; 
       /* every column of the preprocessed problem is fixed: its objective
@@ -293,7 +311,7 @@ int prep_strengthen_cliques(PREPdesc *P)
    int i, j, k, new_m, new_nz, extended, dominated, fixed = 0;
    double start_time = wall_clock(NULL), max_seconds = P->params.time_limit;
 
-   if (n == 0 || m == 0 || !mip->matbeg){
+   if (n == 0 || m == 0 || mip->nz == 0 || !mip->matbeg){
       return(PREP_UNMODIFIED);
    }
 
@@ -349,6 +367,29 @@ int prep_strengthen_cliques(PREPdesc *P)
 	 si.setColLower(j, lb);
 	 si.setColUpper(j, ub);
 	 fixed++;
+      }
+   }
+
+   /*
+    * The conflict graph skips a row that the binaries fixed so far violate,
+    * and the clique that replaces such a row can be weaker than the row.
+    * E.g., x1 <= x2 can replace -3 x1 + 6 x2 <= 1 after both were fixed to 1.
+    * So if the bounds violate a row, the problem is infeasible: leave it as
+    * it is, too.
+    */
+   const CoinPackedMatrix *rowmat = si.getMatrixByRow();
+   for (i = 0; i < m; i++){
+      double min_act = 0.0, max_act = 0.0;
+      for (k = rowmat->getVectorFirst(i); k < rowmat->getVectorLast(i); k++){
+	 double val = rowmat->getElements()[k];
+	 double lb = si.getColLower()[rowmat->getIndices()[k]];
+	 double ub = si.getColUpper()[rowmat->getIndices()[k]];
+	 min_act += val*(val > 0 ? lb : ub);
+	 max_act += val*(val > 0 ? ub : lb);
+      }
+      if (min_act > si.getRowUpper()[i] + P->params.etol ||
+	  max_act < si.getRowLower()[i] - P->params.etol){
+	 return(PREP_UNMODIFIED);
       }
    }
 

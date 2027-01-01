@@ -117,6 +117,12 @@ int prep_basic(PREPdesc *P)
 	 //printf("PI-2\n");
 	 return PREP_INFEAS;
        }    
+     }else if(sense[row_ind] == 'R'){
+       if(rows[row_ind].ub < rhs[row_ind] - mip->rngval[row_ind] - etol ||
+	  rows[row_ind].lb > rhs[row_ind] + etol){
+	 stats->row_infeas_ind = row_ind;
+	 return PREP_INFEAS;
+       }
      }
    }
 
@@ -501,8 +507,10 @@ int prep_basic(PREPdesc *P)
    if (!PREP_QUIT(termcode) && new_changes_cnt + stats->coeffs_changed + mip_inf->fixed_var_num > 0){
       termcode = prep_cleanup_desc(P);
       if(termcode == PREP_SOLVED && P->has_ub){
+	 /* with a tolerance: the known solution can be this one, with its value
+	    summed up in another order */
 	 if(P->ub < ((P->mip->obj_sense == SYM_MAXIMIZE) ? -(P->mip->obj_offset) : 
-		     P->mip->obj_offset)){
+		     P->mip->obj_offset) - 1e-9*MAX(1.0, fabs(P->ub))){
 	    //printf("PI-3\n");
 	    termcode = PREP_INFEAS; 
 	 }
@@ -2522,7 +2530,12 @@ int prep_improve_variable(PREPdesc *P, int col_ind, int row_ind, int a_loc,
 			 }			 
 		      } else {
 			 new_ub = rows[row_ind].ub - a_val;
-			 if (new_ub < rhs - etol){
+			 /* if the row's upper bound is below its rhs, the
+			    bounds improved since the last redundancy check
+			    made the row redundant: there is nothing to
+			    improve */
+			 if (new_ub < rhs - etol &&
+			     rows[row_ind].ub >= rhs - etol){
 			    
 			    /* update coefs */			 
 			    maj_matval[a_loc] = rows[row_ind].ub - rhs;
@@ -2615,7 +2628,9 @@ int prep_improve_variable(PREPdesc *P, int col_ind, int row_ind, int a_loc,
 			 }			 
 		      } else {
 			 new_ub = rows[row_ind].ub + a_val;
-			 if (new_ub < rhs - etol){
+			 /* as above, not if the row became redundant */
+			 if (new_ub < rhs - etol &&
+			     rows[row_ind].ub >= rhs - etol){
 			    /* update coef*/			 
 			    maj_matval[a_loc] -= new_ub - rhs;
 			    
@@ -2861,10 +2876,11 @@ int prep_improve_variable(PREPdesc *P, int col_ind, int row_ind, int a_loc,
 	 fix_type = FIX_OTHER; 
 	 termcode = PREP_MODIFIED;
 
-      } else {
+      } else if (row_ind > -1){
 	 
 	 /* not binary, not fixable etc. */
-	 /* now try bounds improvement */
+	 /* now try bounds improvement; not for a column without rows, for which
+	    there is no row_ind */
 
 	 col_lb_unbounded = FALSE;
 	 col_ub_unbounded = FALSE;
@@ -3155,35 +3171,26 @@ int prep_modified_cols_update_info(PREPdesc *P, int col_cnt, int *col_start,
 	    }
 	 }
       } else {
+	 /* the new value has to be within the bounds. This goes for IMPROVE_UB
+	    and IMPROVE_LB too: if a row implies an upper bound below the lower
+	    bound or the other way around, the problem is infeasible */
+	 if (fix_type != FIX_AGGREGATE &&
+	     (ub[col_ind] < fixed_bound - etol ||
+	      lb[col_ind] > fixed_bound + etol)){
+	    if (!impl_mode){
+	       stats->col_infeas_ind = col_ind;
+	       stats->row_infeas_ind = row_ind;
+	    }
+	    //printf("PI-12\n");
+	    termcode = PREP_INFEAS;
+	    can_iterate = FALSE;
+	    break;
+	 }
 	 if (fix_type != IMPROVE_LB){
-	    if (fix_type != FIX_AGGREGATE){
-	      if (ub[col_ind] < fixed_bound - etol){
-		if (!impl_mode){
-		  stats->col_infeas_ind = col_ind;
-		  stats->row_infeas_ind = row_ind;
-		}
-		//printf("PI-12\n");
-		termcode = PREP_INFEAS;
-		can_iterate = FALSE;
-		break;
-	      }
-	    }  
 	    ub[col_ind] = fixed_bound;     
 	    //(stats->bounds_tightened)++;
 	 }
 	 if (fix_type != IMPROVE_UB){
-	    if (fix_type != FIX_AGGREGATE){
-	      if (lb[col_ind] > fixed_bound + etol){
-		if (!impl_mode){
-		  stats->col_infeas_ind = col_ind;
-		  stats->row_infeas_ind = row_ind;
-		}
-		//printf("PI-13\n");
-		termcode = PREP_INFEAS;
-		can_iterate = FALSE;
-		break;
-	      }      
-	    }
 	    lb[col_ind] = fixed_bound;
 	 }
       }
@@ -4677,8 +4684,9 @@ int prep_initialize_mipinfo(PREPdesc *P)
 
    //   printf("m, cont_row_num: %i\t%i\n", m, cont_row_cnt);
    if (bin_var_cnt){
+      /* there may be no row with a binary column */
       mip_inf->row_bin_den = (int)
-	 (bin_var_nz_cnt/bin_row_cnt) + 1;
+	 (bin_var_nz_cnt/MAX(bin_row_cnt, 1)) + 1;
 
       if (bin_var_cnt < n){
       	 mip_inf->row_bin_den = (int)(mip_inf->row_bin_den*
@@ -5435,7 +5443,7 @@ int prep_cleanup_desc(PREPdesc *P)
 
    if (binary_var_num){
       mip_inf->row_bin_den = (int)
-	 (binary_var_nz/bin_row_cnt) + 1;
+	 (binary_var_nz/MAX(bin_row_cnt, 1)) + 1;
 
       mip_inf->col_bin_den = (int)
 	 (binary_var_nz/binary_var_num) + 1;
