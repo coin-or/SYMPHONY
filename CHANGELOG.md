@@ -1,5 +1,58 @@
 ## CHANGELOG
 
+### Release 5.7.4
+  * **Warm starting and sensitivity analysis:** Fix `keep_warm_start 0` and
+    `sensitivity_analysis 0`; solve from scratch when a warm start cannot be
+    used; discard stale bound changes in a kept tree; keep the tree consistent
+    with preprocessing and pruned children; disable reliability branching
+    where it is unsupported (sensitivity analysis, `sensitivity_bounds`,
+    `sensitivity_rhs`, or `branch_on_cuts`); refuse bound changes with cuts
+    and reduced cost fixing; and avoid using the cutoff in probing when the
+    objective can change. Fix `sensitivity_bounds`/`sensitivity_rhs` parameter
+    reporting, saved dual and reduced-cost arrays, new lower bounds in
+    `check_feasibility_new_rhs()`, and related crashes.
+  * **Solution handling:** Preserve solutions set with
+    `sym_set_col_solution()` after loading, report their correct values and
+    status after preprocessing, do not report them as optimal when the primal
+    bound is below them, and display stored solutions without overwriting them.
+  * **Objective handling:** Preserve objective constants through
+    preprocessing, add `obj_offset` once, use the correct sign for fixed
+    variables in maximization, and read the objective sense and constant
+    correctly from LP files.
+  * **Preprocessing:** Fix bounds for ranged rows and integer variables,
+    duplicate-row handling, restoration of the user's `>=` rows after solves
+    at low `prep_level`, and objective-granularity detection across repeated
+    solves.
+  * **LP interface and termination:** Correct ranged-row conversion and
+    new-row range handling (with tests); handle Clp time/iteration limits,
+    hot-start failures, and primal give-up correctly; keep interrupted node
+    bounds; avoid pruning strong-branching children at the time limit; guard
+    against missing MIP information in user applications; use dual simplex in
+    the branching LP solve; and do not report errors at the last open node as
+    a completed solve.
+  * **Branching, cuts, heuristics, and memory management:** Measure pseudocost
+    updates from the parent's LP value; fix out-of-bounds branching counters
+    and `cstat`/`rstat` arrays; keep user cut candidates with built-in variable
+    rules; fix duplicate-cut detection, Gomory cut-length limits, and cut-list
+    clearing; only tighten bounds from finite bounds; ignore CglProbing
+    placeholder bounds; fix maximization rounding and local search heuristics;
+    and fix memory leaks in `get_dual_ray()`, bound-change handling, and the
+    master's LP re-solves.
+  * **Build, CI, licensing, and documentation:** Update CI workflows and
+    macOS/Windows runners and dependencies, including MSYS2 requirements and
+    `libgomp`; regenerate the README and automate its generation; remove the
+    unused `.ci` directory; update the bundled `SYMPHONY/LICENSE` to EPL 2.0;
+    and update copyright years and the manual version/link for 5.7.4.
+
+### Release 5.7.3
+  * Fix warm starting through the Osi interface when preprocessing is enabled
+  * Fix `sym_warm_solve()` to load the best feasible solution from the solution
+    pool for a modified instance
+  * Fix `display_lp_solution_u()` to use the correct dense solution vector
+  * Report `LP_TIME_LIMIT` from Clp only when a time limit has actually been set
+  * Update CI workflows for current macOS/Windows runners and actions, and
+    build MSVC with the dynamically linked runtime
+
 ### Release 5.7.2
   * Patch for a bug in Clp that results in termination due to timeout as being falsely reported as termination due to iteration count.
 
