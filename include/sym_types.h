@@ -910,6 +910,7 @@ typedef struct MIPDESC{
 
 typedef struct WARM_START_DESC{
    bc_node       *rootnode;
+   int            base_cut_num;  /* length of the duals and rays in the tree */
    int            cut_num;
    int            allocated_cut_num;
    cut_data     **cuts;

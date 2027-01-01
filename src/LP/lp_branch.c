@@ -1753,14 +1753,12 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 		     memcpy(can->duals[j], lp_data->dualsol,
 			    DSIZE*p->base.cutnum);
 		     //Anahita
-		     if (can->termcode[j] == LP_D_UNBOUNDED){ 
-			get_dual_ray(lp_data);
-			if (lp_data->raysol){
-			   can->rays[j] =
-			      (double *) malloc(DSIZE*p->base.cutnum);
-			   memcpy(can->rays[j], lp_data->raysol,
-				  DSIZE*p->base.cutnum);
-			}
+		     if (can->termcode[j] == LP_D_UNBOUNDED &&
+			 get_dual_ray(lp_data)){
+			can->rays[j] =
+			   (double *) malloc(DSIZE*p->base.cutnum);
+			memcpy(can->rays[j], lp_data->raysol,
+			       DSIZE*p->base.cutnum);
 		     }
 		  }
 		  if (p->par.sensitivity_bounds){
@@ -1881,14 +1879,12 @@ int select_branching_object(lp_prob *p, int *cuts, branch_obj **candidate)
 		     memcpy(can->duals[j], lp_data->dualsol,
 			    DSIZE*p->base.cutnum);
 		     //Anahita
-		     if (can->termcode[j] == LP_D_UNBOUNDED){ 
-			get_dual_ray(lp_data);
-			if (lp_data->raysol){
-			   can->rays[j] =
-			      (double *) malloc(DSIZE*p->base.cutnum);
-			   memcpy(can->rays[j], lp_data->raysol,
-				  DSIZE*p->base.cutnum);
-			}
+		     if (can->termcode[j] == LP_D_UNBOUNDED &&
+			 get_dual_ray(lp_data)){
+			can->rays[j] =
+			   (double *) malloc(DSIZE*p->base.cutnum);
+			memcpy(can->rays[j], lp_data->raysol,
+			       DSIZE*p->base.cutnum);
 		     }
 		  }
 		  if (p->par.sensitivity_bounds){

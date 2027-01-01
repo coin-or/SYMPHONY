@@ -3820,7 +3820,7 @@ void free_tree_node(bc_node *n)
 #ifdef SENSITIVITY_ANALYSIS
    FREE(n->duals);
    //Anahita
-   FREE(n->duals);
+   FREE(n->rays);
    //Ted
    FREE(n->dj);
 #endif

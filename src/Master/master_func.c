@@ -529,10 +529,9 @@ int resolve_node(sym_environment *env, bc_node *node)
       node->feasibility_status = INFEASIBLE_PRUNED;
       node->node_status = NODE_STATUS__PRUNED;
 #ifdef SENSITIVITY_ANALYSIS
-      if (lp_data->raysol){
-	 if (!node->rays){
-	    node->rays = (double *) malloc(lp_data->m*DSIZE);
-	 }
+      FREE(node->rays);
+      if (env->par.tm_par.sensitivity_rhs && get_dual_ray(lp_data)){
+	 node->rays = (double *) malloc(lp_data->m*DSIZE);
 	 memcpy(node->rays, lp_data->raysol, lp_data->m*DSIZE);
       }
 #endif
@@ -1297,18 +1296,14 @@ int copy_node(warm_start_desc *ws, bc_node * n_to, bc_node *n_from)
    }
 
 #ifdef SENSITIVITY_ANALYSIS
-   //FIXME: This is a bit fragile. Assumes variable list doesn't
-   //change, etc.
    if (n_from->duals){
-      n_to->duals = (double *) malloc(ws->rootnode->desc.uind.size*DSIZE);
-      memcpy(n_to->duals, n_from->duals,
-	     ws->rootnode->desc.uind.size*DSIZE);
+      n_to->duals = (double *) malloc(ws->base_cut_num*DSIZE);
+      memcpy(n_to->duals, n_from->duals, ws->base_cut_num*DSIZE);
    }
    
    if (n_from->rays){
-      n_to->rays = (double *) malloc(n_from->desc.uind.size*DSIZE);
-      memcpy(n_to->rays, n_from->rays,
-	     n_from->desc.uind.size*DSIZE);
+      n_to->rays = (double *) malloc(ws->base_cut_num*DSIZE);
+      memcpy(n_to->rays, n_from->rays, ws->base_cut_num*DSIZE);
    }
 #endif
    
@@ -2387,10 +2382,6 @@ void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 	       if (child->duals && child->rays){
 		  printf("HUH! Both duals and rays\n");
 	       }
-	       if (child->duals && !child->rays){
-		  printf("HUH! Just duals\n");
-		  exit(1);
-	       }
 	       if (!child->duals && child->rays){
 		  printf("HUH! Just rays\n");
 		  exit(1);
@@ -2404,8 +2395,10 @@ void get_dual_pruned PROTO((bc_node *root, MIPdesc *mip,
 	       
 	       dual_pieces[*cur_piece_no] [0] = Lambda*child->intcpt;
 	       for (j = 0; j < mip->m; j++){
-	       	  dual_pieces[*cur_piece_no][j+1] =
-		     tree_row_sign(mip, j)*99999*Lambda*child->rays[j];
+		  /* rays is NULL if no ray could be verified */
+		  dual_pieces[*cur_piece_no][j+1] = tree_row_sign(mip, j)*
+		     (child->rays ? 99999*Lambda*child->rays[j] :
+		      child->duals[j]);
 	       }
 	       //increment
 	       (*cur_piece_no)++;

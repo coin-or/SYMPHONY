@@ -55,8 +55,10 @@ void free_lp_arrays(LPdata *lp_data)
    FREE(lp_data->x);
    FREE(lp_data->dj);
    FREE(lp_data->dualsol);
+#ifdef SENSITIVITY_ANALYSIS
    //Anahita
    FREE(lp_data->raysol);
+#endif
    FREE(lp_data->slacks);
    // feb223
    FREE(lp_data->cstat);
@@ -196,10 +198,11 @@ void size_lp_arrays(LPdata *lp_data, char do_realloc, char set_max,
       if (! do_realloc){
          FREE(lp_data->dualsol);
          lp_data->dualsol = (double *) malloc(lp_data->maxm * DSIZE);
+#ifdef SENSITIVITY_ANALYSIS
 	      //Anahita
          FREE(lp_data->raysol);
          lp_data->raysol = (double *) malloc(lp_data->maxm * DSIZE);
-         
+#endif
          FREE(lp_data->slacks);
          lp_data->slacks  = (double *) malloc(lp_data->maxm * DSIZE);
          FREE(lp_data->rstat);
@@ -207,10 +210,12 @@ void size_lp_arrays(LPdata *lp_data, char do_realloc, char set_max,
      }else{
          lp_data->dualsol = (double *) realloc((char *)lp_data->dualsol,
                                                lp_data->maxm * DSIZE);
+#ifdef SENSITIVITY_ANALYSIS
          //Anahita
          lp_data->raysol = (double *) realloc((char *)lp_data->raysol,
             lp_data->maxm * DSIZE);
          //
+#endif
          lp_data->slacks  = (double *) realloc((void *)lp_data->slacks,
                            lp_data->maxm * DSIZE);
          // feb223
@@ -2733,16 +2738,19 @@ static double clp_dual_infeasibility(LPdata *lp_data)
    return(dinf/cmax);
 }
 
+#endif /* __OSI_CLP__ */
+
 /*===========================================================================*\
- * A lower bound on the LP's optimal value from the row duals y that Clp
- * returned: the Lagrangian bound
+ * A lower bound on the LP's optimal value for costs c (NULL: all zero) from
+ * the row duals y: the Lagrangian bound
  *    sum_i (y_i > 0 ? y_i*rlo_i : y_i*rup_i) + sum_j min_{l_j <= x_j <= u_j} d_j*x_j
  * with d = c - A^T y. Any y gives a bound, so a dual whose sign points to an
  * infinite row bound is set to zero, and d is computed here from the duals
  * as used. A reduced cost on the side of an infinite column bound would make
  * the bound -infinity; if it is at most tol*max(1, max_j |c_j|), it counts as
- * zero, as for the LP with that cost changed by it. Returns -SYM_INFINITY if
- * a larger one remains.
+ * zero, as for the LP with that cost changed by it. Without costs, tol is
+ * relative to the largest term of A^T y in the column instead, to allow for
+ * rounding. Returns -SYM_INFINITY if a larger one remains.
  *
  * When Clp's dual simplex stops at the iteration limit, its objective is a
  * lower bound only if the basis is dual feasible for the LP's real bounds.
@@ -2760,19 +2768,18 @@ static double clp_dual_infeasibility(LPdata *lp_data)
 #define LP_DUAL_BOUND_TOL 1e-4
 #define LP_OFF_BOUND_TOL 1e-6
 
-static double lp_bound_from_duals(OsiXSolverInterface *si, double tol)
+static double lp_bound_from_duals(OsiXSolverInterface *si, const double *y,
+				  const double *c, double tol)
 {
    const int n = si->getNumCols(), m = si->getNumRows();
-   const double *y = si->getRowPrice();
-   const double *c = si->getObjCoefficients();
    const double *clo = si->getColLower(), *cup = si->getColUpper();
    const double *rlo = si->getRowLower(), *rup = si->getRowUpper();
    const CoinPackedMatrix *matrix = si->getMatrixByCol();
    const double infinity = si->getInfinity();
-   double offset = 0.0, bound = 0.0, cmax = 1.0, d;
+   double offset = 0.0, bound = 0.0, cmax = 1.0, d, dtol;
    int i, j;
 
-   if (!y || !c || !matrix || si->getObjSense() != 1.0){
+   if (!y || !matrix || si->getObjSense() != 1.0){
       return(-SYM_INFINITY);
    }
    const CoinBigIndex *start = matrix->getVectorStarts();
@@ -2792,25 +2799,28 @@ static double lp_bound_from_duals(OsiXSolverInterface *si, double tol)
 	 yy[i] = 0.0;
       }
    }
-   for (j = 0; j < n; j++){
+   for (j = 0; c && j < n; j++){
       cmax = MAX(cmax, fabs(c[j]));
    }
-   tol *= cmax;
    for (j = 0; j < n; j++){
-      d = c[j];
+      d = c ? c[j] : 0.0;
+      dtol = tol*cmax;
       for (CoinBigIndex k = start[j]; k < start[j] + length[j]; k++){
 	 d -= value[k]*yy[index[k]];
+	 if (!c){
+	    dtol = MAX(dtol, tol*fabs(value[k]*yy[index[k]]));
+	 }
       }
       if (d > 0.0){
 	 if (clo[j] > -infinity){
 	    bound += d*clo[j];
-	 }else if (d > tol){
+	 }else if (d > dtol){
 	    break;
 	 }
       }else if (d < 0.0){
 	 if (cup[j] < infinity){
 	    bound += d*cup[j];
-	 }else if (d < -tol){
+	 }else if (d < -dtol){
 	    break;
 	 }
       }
@@ -2820,9 +2830,13 @@ static double lp_bound_from_duals(OsiXSolverInterface *si, double tol)
       return(-SYM_INFINITY);
    }
    /* Osi's objective value is c^T x minus the offset */
-   si->getDblParam(OsiObjOffset, offset);
+   if (c){
+      si->getDblParam(OsiObjOffset, offset);
+   }
    return(bound - offset);
 }
+
+#ifdef __OSI_CLP__
 
 /*===========================================================================*\
  * How much of Clp's objective comes from nonbasic columns and rows away
@@ -3087,12 +3101,14 @@ int initial_lp_solve (LPdata *lp_data, int *iterd)
       if (lp_data->dualsol && lp_data->dj) {
 	 get_dj_pi(lp_data);
 
+#ifdef SENSITIVITY_ANALYSIS
 	 //Anahita
 	 double intercept = 0;
 	 for (int t = 0; t < lp_data->n; t++){
 	    intercept += lp_data->x[t]* lp_data->dj[t];
 	 }
 	 lp_data->intcpt = intercept;
+#endif
 	 
 #ifdef CHECK_DUAL_SOLUTION
 	 if (term == LP_D_INFEASIBLE || term == LP_OPTIMAL) {
@@ -3117,11 +3133,6 @@ int initial_lp_solve (LPdata *lp_data, int *iterd)
       }
       if (lp_data->slacks && term == LP_OPTIMAL) {
 	 get_slacks(lp_data);
-      }
-      
-      //Anahita
-      if (term == LP_D_UNBOUNDED && lp_data->raysol) {
-	 get_dual_ray(lp_data);
       }
       
       lp_data->lp_is_modified = LP_HAS_NOT_BEEN_MODIFIED;
@@ -3233,7 +3244,9 @@ int dual_simplex(LPdata *lp_data, int *iterd)
        LP_OFF_BOUND_TOL*MAX(1.0, fabs(si->getObjValue()))){
       double limit = SYM_INFINITY;
       si->getDblParam(OsiDualObjectiveLimit, limit);
-      dual_bound = lp_bound_from_duals(si, LP_DUAL_BOUND_TOL);
+      dual_bound = lp_bound_from_duals(si, si->getRowPrice(),
+				       si->getObjCoefficients(),
+				       LP_DUAL_BOUND_TOL);
       use_bound = TRUE;
       if (dual_bound <= -SYM_INFINITY){
 	 no_bound = TRUE;
@@ -3269,12 +3282,14 @@ int dual_simplex(LPdata *lp_data, int *iterd)
       if (lp_data->dualsol && lp_data->dj) {
 	 get_dj_pi(lp_data);
 
+#ifdef SENSITIVITY_ANALYSIS
 	 //Anahita
 	 double intercept = 0;
 	 for (int t = 0; t < lp_data->n; t++){
 	    intercept += lp_data->x[t]* lp_data->dj[t];
 	 }
 	 lp_data->intcpt = intercept;
+#endif
 	 
 #ifdef CHECK_DUAL_SOLUTION
 	 if (term == LP_D_INFEASIBLE || term == LP_OPTIMAL) {
@@ -3299,11 +3314,6 @@ int dual_simplex(LPdata *lp_data, int *iterd)
       }
       if (lp_data->slacks && term == LP_OPTIMAL) {
 	 get_slacks(lp_data);
-      }
-
-      //Anahita
-      if (term == LP_D_UNBOUNDED && lp_data->raysol) {
-	 get_dual_ray(lp_data);
       }
       
       lp_data->lp_is_modified = LP_HAS_NOT_BEEN_MODIFIED;
@@ -3386,12 +3396,14 @@ int solve_hotstart(LPdata *lp_data, int *iterd)
       if (lp_data->dualsol && lp_data->dj) {
 	 get_dj_pi(lp_data);
 
+#ifdef SENSITIVITY_ANALYSIS
 	 //Anahita
 	 double intercept = 0;
 	 for (int t = 0; t < lp_data->n; t++){
 	    intercept += lp_data->x[t]* lp_data->dj[t];
 	 }
 	 lp_data->intcpt = intercept;
+#endif
 	 
 #ifdef CHECK_DUAL_SOLUTION
 	 if (term == LP_D_INFEASIBLE || term == LP_OPTIMAL) {
@@ -3416,11 +3428,6 @@ int solve_hotstart(LPdata *lp_data, int *iterd)
       }
       if (lp_data->slacks && term == LP_OPTIMAL) {
 	 get_slacks(lp_data);
-      }
-
-      //Anahita
-      if (term == LP_D_UNBOUNDED && lp_data->raysol) {
-	 get_dual_ray(lp_data);
       }
       
       lp_data->lp_is_modified = LP_HAS_NOT_BEEN_MODIFIED;
@@ -3692,75 +3699,121 @@ void get_dj_pi(LPdata *lp_data)
    }
 }
 
-/*===========================================================================*/
-/*=Anahita===================================================================*/
+/*===========================================================================*\
+ * Store a solver's dual ray in raysol, if it proves that the LP is
+ * infeasible: along the ray, the dual objective must grow, i.e., the bound
+ * lp_bound_from_duals() gives for zero costs must be positive. Osi doesn't
+ * say what sign a ray has (Clp's is opposite to that of its duals), so both
+ * are tried. The stored ray has the sign of the duals, is divided by its
+ * largest entry, and is zero where its sign points to an infinite row bound.
+\*===========================================================================*/
 
-void get_dual_ray(LPdata *lp_data)
+#define LP_RAY_TOL 1e-9
+
+static int store_dual_ray(OsiXSolverInterface *si, const double *ray,
+			  double *raysol)
 {
-   std::vector<double*> vRays;
-   vRays = lp_data->si->getDualRays(1, false);
+   const int m = si->getNumRows();
+   const double *rlo = si->getRowLower(), *rup = si->getRowUpper();
+   const double infinity = si->getInfinity();
+   double rmax = 0.0, scale, sign;
+   int i;
 
-   //check that there is at least one ray
-   int raysReturned = static_cast<unsigned int>(vRays.size()) ;
-   assert (raysReturned == 1);
-   
-   //   double* ray = (double*) malloc (lp_data->m * DSIZE *
-   //sizeof(double));
-   
-   if (vRays[0]){
-      double* ray = vRays[0];
-      int i;
-
-      // Check that the ray is not all zeros
-      for (i = 0; i < lp_data->m ; i++){
-	 if (fabs(ray[i]) > 1e-5) break ;
-      }
-      //temp: this assert would fail when cuts exist
-      //assert(i < lp_data->m);
-      memcpy(lp_data->raysol, ray, lp_data->m * DSIZE);
-      
-   }else{
-      double* ray = NULL;
+   for (i = 0; i < m; i++){
+      rmax = MAX(rmax, fabs(ray[i]));
    }
+   if (rmax <= 0.0){
+      return(FALSE);
+   }
+   for (sign = -1.0; sign <= 1.0; sign += 2.0){
+      scale = 1.0;
+      for (i = 0; i < m; i++){
+	 raysol[i] = sign*ray[i]/rmax;
+	 if (raysol[i] > 0.0 && rlo[i] > -infinity){
+	    scale += raysol[i]*fabs(rlo[i]);
+	 }else if (raysol[i] < 0.0 && rup[i] < infinity){
+	    scale -= raysol[i]*fabs(rup[i]);
+	 }else{
+	    raysol[i] = 0.0;
+	 }
+      }
+      if (lp_bound_from_duals(si, raysol, NULL, LP_RAY_TOL) >
+	  LP_RAY_TOL*scale){
+	 return(TRUE);
+      }
+   }
+   return(FALSE);
+}
+
+/*===========================================================================*\
+ * Get a dual ray of the LP that was just found to be infeasible. Returns
+ * TRUE if lp_data->raysol holds a ray that proves it (see store_dual_ray())
+ * and FALSE if there is none; then raysol must not be used.
+ *
+ * Clp can return a wrong ray when it scales the LP (coin-or/Clp#286), or
+ * none. Then a copy of the LP is solved without scaling, starting from the
+ * last basis.
+\*===========================================================================*/
+
+int get_dual_ray(LPdata *lp_data)
+{
+#ifdef SENSITIVITY_ANALYSIS
+   OsiXSolverInterface *si = lp_data->si;
+   int found = FALSE;
+
+   if (!lp_data->raysol || !si->isProvenPrimalInfeasible()){
+      return(FALSE);
+   }
+
+   std::vector<double*> rays = si->getDualRays(1, false);
    /* The caller of getDualRays() has to free the rays */
-   for (unsigned int k = 0; k < vRays.size(); k++){
-      delete [] vRays[k];
-   }
-}
-
-/*===========================================================================*/
-/*=Anahita===================================================================*/
-
-#if 0
-void get_dual_farkas_ray(LPdata *lp_data)
-{
-   std::vector<double*> vRays;
-   vRays = lp_data->si->getDualFarkasRays(1);
-
-   //check that there is at least one ray
-   int raysReturned = static_cast<unsigned int>(vRays.size()) ;
-   assert (raysReturned == 1);
-   
-   //   double* ray = (double*) malloc (lp_data->m * DSIZE *
-   //sizeof(double));
-   
-   if (vRays[0]){
-      double* ray = vRays[0];
-      int i;
-
-      // Check that the ray is not all zeros
-      for (i = 0; i < lp_data->m ; i++){
-	 if (fabs(ray[i]) > 1e-5) break ;
+   for (unsigned int k = 0; k < rays.size(); k++){
+      if (rays[k] && !found){
+	 found = store_dual_ray(si, rays[k], lp_data->raysol);
       }
-      //temp
-      //  assert(i < lp_data->m);
-      memcpy(lp_data->raysol, ray, lp_data->m * DSIZE);
-      
-   }else{
-      double* ray = NULL;
+      delete [] rays[k];
    }
-}
+
+#ifdef __OSI_CLP__
+   if (!found){
+      ClpSimplex clp(*si->getModelPtr());
+      clp.scaling(0);
+      clp.setMaximumIterations(LP_MAX_ITER);
+      clp.setDualObjectiveLimit(COIN_DBL_MAX);
+      clp.dual();
+      double *ray = clp.infeasibilityRay(); /* NULL if not infeasible */
+      if (ray){
+	 found = store_dual_ray(si, ray, lp_data->raysol);
+	 delete [] ray;
+      }
+      /* Clp has no ray if the infeasibility is small (e.g., 2e-4). Then use
+	 the row of the basis inverse of an infeasible basic variable. (The
+	 secondary status isn't 0 if there is no basis: with crossed bounds.) */
+      if (!found && clp.status() == 1 && clp.secondaryStatus() == 0){
+	 clp.dual(0, 1); /* keeps the factorization */
+	 const int m = clp.numberRows(), n = clp.numberColumns();
+	 std::vector<double> row(m);
+	 for (int i = 0; clp.status() == 1 && i < m && !found; i++){
+	    const int j = clp.pivotVariable()[i];
+	    const double x = j < n ? clp.primalColumnSolution()[j] :
+	       clp.primalRowSolution()[j-n];
+	    const double lo = j < n ? clp.columnLower()[j] : clp.rowLower()[j-n];
+	    const double up = j < n ? clp.columnUpper()[j] : clp.rowUpper()[j-n];
+	    if (x < lo - clp.primalTolerance() || x > up + clp.primalTolerance()){
+	       clp.getBInvRow(i, row.data());
+	       found = store_dual_ray(si, row.data(), lp_data->raysol);
+	    }
+	 }
+	 clp.finish(1);
+      }
+   }
 #endif
+
+   return(found);
+#else
+   return(FALSE);
+#endif
+}
 
 /*===========================================================================*/
 /*===========================================================================*/
