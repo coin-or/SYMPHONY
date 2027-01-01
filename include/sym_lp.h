@@ -160,14 +160,15 @@ typedef struct LP_PROB{
    cut_data  **slack_cuts;
    int         slack_cuts_size;
 
-   /* pseudo costs and reliability measures */
+   /* pseudo costs and reliability measures (if the LP is compiled in, all
+      LPs share these arrays of the tree manager, except br_rel_cand_list) */
    double         *pcost_down;
    double         *pcost_up;
    int            *br_rel_down;
    int            *br_rel_up;
    int            *br_inf_down;
    int            *br_inf_up;
-   int            *br_rel_cand_list;
+   int            *br_rel_cand_list; /* branching candidates of this node */
    char            str_br_check;
    int            *br_rel_down_min_level;
    int            *br_rel_up_min_level;   
@@ -224,6 +225,7 @@ int check_and_add_cgl_cuts PROTO((lp_prob *p, int i, cut_data ***cuts, int *num_
 int should_stop_adding_cgl_cuts PROTO((lp_prob *p, int i, int *should_stop));
 int add_col_cuts PROTO((lp_prob *p, OsiCuts *cutlist, int *bound_changes));
 int add_cut_to_mip_inf PROTO((lp_prob *p, int cut_n, int *cut_ind, double *cut_val, double cut_rhs, char cut_sense));
+void add_to_pcost PROTO((double *pcost, int *num, double value));
 int update_pcost PROTO ((lp_prob *p));
 int str_br_bound_changes PROTO((lp_prob *p, int num_bnd_changes, 
          double *bnd_val, int *bnd_ind, char *bnd_sense));

@@ -307,6 +307,7 @@ void free_lp(lp_prob *p)
    }
    FREE(p->obj_history);
    if(p->frac_var_cnt) FREE(p->frac_var_cnt);
+   FREE(p->br_rel_cand_list);
 
    FREE(p);
 }

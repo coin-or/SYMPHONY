@@ -566,12 +566,17 @@ int create_subproblem_u(lp_prob *p)
 #ifdef SYM_COMPILE_IN_LP 
    /* reliability branching */
    /* pseudo costs and reliability measures */
+   /* The LP threads share these arrays, and the first one that gets here
+      allocates them. In a warm start, several threads can get here at the same
+      time: without the lock, a thread could find pcost_down allocated, but not
+      yet the arrays after it, and keep NULL pointers to them. */
+#pragma omp critical (shared_arrays)
+{
    if (p->tm->pcost_down==NULL) {
       p->pcost_down = (double *)calloc(p->mip->n, DSIZE);
       p->pcost_up = (double *)calloc(p->mip->n, DSIZE);
       p->br_rel_down = (int *)calloc(p->mip->n, ISIZE);
       p->br_rel_up = (int *)calloc(p->mip->n, ISIZE);
-      p->br_rel_cand_list = (int *)calloc(p->mip->n, ISIZE);
       p->br_rel_down_min_level = (int *)malloc(p->mip->n* ISIZE);
       p->br_rel_up_min_level = (int *)malloc(p->mip->n* ISIZE);      
       p->br_inf_down = (int *)calloc(p->mip->n, ISIZE);
@@ -584,7 +589,6 @@ int create_subproblem_u(lp_prob *p)
       p->tm->pcost_up = p->pcost_up;
       p->tm->br_rel_down = p->br_rel_down;
       p->tm->br_rel_up = p->br_rel_up;
-      p->tm->br_rel_cand_list = p->br_rel_cand_list;
       p->tm->br_rel_down_min_level = p->br_rel_down_min_level;
       p->tm->br_rel_up_min_level = p->br_rel_up_min_level;      
       p->tm->br_inf_down = p->br_inf_down;
@@ -598,7 +602,6 @@ int create_subproblem_u(lp_prob *p)
       p->br_rel_up_min_level = p->tm->br_rel_up_min_level;            
       p->br_inf_down = p->tm->br_inf_down;
       p->br_inf_up = p->tm->br_inf_up;
-      p->br_rel_cand_list = p->tm->br_rel_cand_list;
    }
    
    if(p->tm->var_rank == NULL){
@@ -621,6 +624,12 @@ int create_subproblem_u(lp_prob *p)
     }else{
      p->root_lp = p->tm->root_lp;
    }   
+}
+
+   /* Not shared: these are the candidates of the node this LP processes */
+   if (p->br_rel_cand_list == NULL){
+      p->br_rel_cand_list = (int *)calloc(p->mip->n, ISIZE);
+   }
 #endif 
 
    p->str_br_check = TRUE;
@@ -1403,8 +1412,11 @@ int is_feasible_u(lp_prob *p, char branching, char is_last_iter)
 #ifdef SYM_COMPILE_IN_LP
 #pragma omp critical (new_ub)
       {
-	 install_new_ub(p->tm, p->ub, p->proc_index, p->bc_index, branching,
-			feasible);
+	 /* Don't pass p->ub: if another thread has just installed its own
+	    bound, that has overwritten p->ub, and if this solution is the
+	    better one, it would be lost. */
+	 install_new_ub(p->tm, true_objval, p->proc_index, p->bc_index,
+			branching, feasible);
       }
 #if 0
       if (p->bc_index>0) {

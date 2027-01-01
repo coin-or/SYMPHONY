@@ -125,7 +125,6 @@ typedef struct TM_PROB{
    int            *br_rel_up;
    int            *br_inf_down;
    int            *br_inf_up;
-   int            *br_rel_cand_list;
    int            *br_rel_down_min_level;
    int            *br_rel_up_min_level;
    int            *br_frac_cnt;

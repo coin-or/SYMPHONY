@@ -797,8 +797,10 @@ int fathom(lp_prob *p, int primal_feasible, int time_limit_reached)
    /* branch_var is -1 when no variable was branched on to reach this node */
    if (p->branch_var >= 0){
       if (p->branch_dir == 'L'){
+OPENMP_ATOMIC_UPDATE
 	 p->br_inf_down[p->branch_var]++;
       }else{
+OPENMP_ATOMIC_UPDATE
 	 p->br_inf_up[p->branch_var]++;
       }
    }
@@ -4061,11 +4063,26 @@ int should_stop_adding_cgl_cuts(lp_prob *p, int i, int *should_stop)
 }
 
 /*===========================================================================*/
+
+/* Add a value to the average *pcost of *num values. The LP threads share the
+   pseudocosts, so the average and the number must change in one step. */
+void add_to_pcost(double *pcost, int *num, double value)
+{
+#pragma omp critical (pcost_update)
+{
+   *pcost = (*pcost * *num + value)/(*num + 1);
+   (*num)++;
+}
+}
+
+/*===========================================================================*/
 int update_pcost(lp_prob *p)
 {
 #ifdef SYM_COMPILE_IN_LP
    bc_node *parent = p->tm->active_nodes[p->proc_index]->parent;
-   char sense = parent->bobj.sense[0];
+   /* Don't look for this node among the parent's children: another thread may
+      just be pruning and freeing its sibling. */
+   char sense = p->branch_dir;
    int branch_var = parent->bobj.position;
    double *pcost_down = p->pcost_down;
    double *pcost_up = p->pcost_up;
@@ -4087,26 +4104,19 @@ int update_pcost(lp_prob *p)
    
    //get_x(p->lp_data);
    x = p->lp_data->x;
-   if (parent->children[0]->bc_index != p->bc_index) {
-      sense = (sense == 'L') ? 'G' : 'L';
-   }
    if (sense == 'L') {
       if (oldx - x[branch_var] > 1e-5) {
-         pcost_down[branch_var] = (pcost_down[branch_var]*
-               br_rel_down[branch_var] + (objval - oldobjval)/
-               (oldx-x[branch_var]))/(br_rel_down[branch_var] + 1);
+         add_to_pcost(pcost_down + branch_var, br_rel_down + branch_var,
+                      (objval - oldobjval)/(oldx-x[branch_var]));
          //printf("new pcost_down[%d] = %f\n", branch_var, pcost_down[branch_var]);
-         br_rel_down[branch_var]++;
       } else {
          PRINT(p->par.verbosity, 0, ("warning: poor lpetol used while branching\n"));
       }
    } else {
       if (x[branch_var] - oldx > 1e-5) {
-         pcost_up[branch_var] = (pcost_up[branch_var]*
-               br_rel_up[branch_var] + (objval - oldobjval)/
-               (x[branch_var]-oldx))/(br_rel_up[branch_var] + 1);
+         add_to_pcost(pcost_up + branch_var, br_rel_up + branch_var,
+                      (objval - oldobjval)/(x[branch_var]-oldx));
          //printf("new pcost_up[%d] = %f\n", branch_var, pcost_up[branch_var]);
-         br_rel_up[branch_var]++;
       } else {
          PRINT(p->par.verbosity, 0, ("warning: poor lpetol used while branching\n"));
       }
