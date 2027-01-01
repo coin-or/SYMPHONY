@@ -1444,8 +1444,10 @@ static int fp_fix_and_solve(LPdata *new_lp_data, FPdata *fp_data,
  * integer variables farthest from x_lp, if farther than 0.001. Otherwise
  * perturb: a variable is a candidate if its distance from x_lp plus a random
  * number in [0, 0.7] exceeds 0.5. If there are more than 200 candidates, flip
- * max(200, min(5% of them, 1000)), preferring those far from x_lp. Returns
- * the number of variables changed. */
+ * max(200, min(5% of them, 1000)), preferring those far from x_lp. Variables
+ * fixed by their bounds are never changed: fp_is_feasible() checks only the
+ * rows, so the point could be accepted as a solution. Returns the number of
+ * variables changed. */
 static int fp_flip(lp_prob *p, FPdata *fp_data, char small)
 {
    double *x_ip = fp_data->x_ip;
@@ -1466,7 +1468,7 @@ static int fp_flip(lp_prob *p, FPdata *fp_data, char small)
       }
       /* keep the nn largest distances, in decreasing order */
       for (i = 0; i < n; i++) {
-	 if (!vars[i]->is_int) {
+	 if (!vars[i]->is_int || lp_vars[i]->ub - lp_vars[i]->lb < lpetol) {
 	    continue;
 	 }
 	 d = fabs(x_lp[i] - x_ip[i]);
@@ -1505,7 +1507,7 @@ static int fp_flip(lp_prob *p, FPdata *fp_data, char small)
    key = (double *) malloc(n * DSIZE);
    ind = (int *) malloc(n * ISIZE);
    for (i = 0; i < n; i++) {
-      if (!vars[i]->is_int) {
+      if (!vars[i]->is_int || lp_vars[i]->ub - lp_vars[i]->lb < lpetol) {
 	 continue;
       }
       r = MAX(0.0, CoinDrand48() - 0.3);

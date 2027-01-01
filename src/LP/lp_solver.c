@@ -3224,13 +3224,15 @@ int dual_simplex(LPdata *lp_data, int *iterd)
     * limit (coin-or/Clp#392). Then use the bound from the row duals (see
     * lp_bound_from_duals()) instead: the limit is reached only if the bound
     * is above it. With no bound, the result says nothing: the LP counts as
-    * abandoned, or after the time limit, its value is -infinity. */
+    * abandoned, or after the time limit, its value is -infinity.
+    * At the time limit, Clp can also stop with an objective that has nothing
+    * to do with its solution (0, for example), so never use it then. */
    char no_bound = FALSE, use_bound = FALSE;
    double dual_bound = 0.0;
    if ((term == LP_D_ITLIM || term == LP_D_OBJLIM || term == LP_TIME_LIMIT) &&
        si->getModelPtr()->status() == 3 &&
-       clp_off_bound_part(si) >
-       LP_OFF_BOUND_TOL*MAX(1.0, fabs(si->getObjValue()))){
+       (clp_deadline_passed(si) || clp_off_bound_part(si) >
+	LP_OFF_BOUND_TOL*MAX(1.0, fabs(si->getObjValue())))){
       double limit = SYM_INFINITY;
       si->getDblParam(OsiDualObjectiveLimit, limit);
       dual_bound = lp_bound_from_duals(si, LP_DUAL_BOUND_TOL);
