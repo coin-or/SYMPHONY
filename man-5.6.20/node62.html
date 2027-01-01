@@ -1,0 +1,134 @@
+<!DOCTYPE HTML>
+
+<!--Converted with LaTeX2HTML 2026 (Released January 1, 2026) -->
+<HTML lang="en">
+<HEAD>
+<TITLE>Design of SYMPHONY</TITLE>
+
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=iso-8859-1">
+<META NAME="viewport" CONTENT="width=device-width, initial-scale=1.0">
+<META NAME="Generator" CONTENT="LaTeX2HTML v2026">
+
+<LINK REL="STYLESHEET" HREF="man.css">
+
+<LINK REL="next" HREF="node75.html">
+<LINK REL="previous" HREF="node61.html">
+<LINK REL="next" HREF="node70.html">
+</HEAD>
+
+<BODY >
+
+<DIV CLASS="navigation"><!--Navigation Panel-->
+<A
+ HREF="node70.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up_g.png"> 
+<A
+ HREF="node69.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html694"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A>  
+<BR>
+<B> Next:</B> <A
+ HREF="node70.html">The Tree Management Module</A>
+<B> Previous:</B> <A
+ HREF="node69.html">The Master Module</A>
+ &nbsp; <B>  <A ID="tex2html695"
+  HREF="node1.html">Contents</A></B> 
+<BR>
+<BR></DIV>
+<!--End of Navigation Panel-->
+
+<H1><A ID="SECTION0+0+5+3+0"></A>
+<A ID="design"></A>
+<BR>
+Design of SYMPHONY
+</H1>
+
+<P>
+SYMPHONY was designed with two major goals in mind&mdash;portability and
+ease of use. With respect to ease of use, we aimed for a &ldquo;black box&rdquo;
+design, whereby the user would not be required to know anything about
+the implementation of the library, but only about the user interface.
+With respect to portability, we aimed not only for it to be <EM>possible</EM> to use the framework in a wide variety of settings and on a
+wide variety of hardware, but also for it to perform <EM>effectively</EM> in all
+these settings. Our primary measure of effectiveness was
+how well the framework would perform in comparison to a problem-specific
+(or hardware-specific) implementation written &ldquo;from scratch.&rdquo;
+
+<P>
+It is important to point out that achieving such design goals involves
+a number of very difficult tradeoffs. For instance, ease of use is quite
+often at odds with efficiency. In several instances, we had to give up
+some efficiency to make the code easy to work with and to maintain a
+true black box implementation. Maintaining portability across a wide
+variety of hardware, both sequential and parallel, also required some
+difficult choices. For example, solving large-scale problems on
+sequential platforms requires extremely memory-efficient data
+structures in order to maintain the very large search trees that can
+be generated. These storage schemes, however, are highly centralized
+and do not scale well to large numbers of processors. 
+
+<P>
+<BR><HR>
+<!--Table of Child-Links-->
+<A ID="CHILD_LINKS"><STRONG>Subsections</STRONG></A>
+
+<UL CLASS="ChildLinks">
+<LI><A ID="tex2html696"
+  HREF="node63.html">An Object-oriented Approach</A>
+<LI><A ID="tex2html697"
+  HREF="node64.html">Data Structures and Storage</A>
+<UL>
+<LI><A ID="tex2html698"
+  HREF="node65.html">Variables</A>
+<LI><A ID="tex2html699"
+  HREF="node66.html">Constraints</A>
+<LI><A ID="tex2html700"
+  HREF="node67.html">Search Tree</A>
+<LI><A ID="tex2html701"
+  HREF="node69.html">The Master Module</A>
+</UL>
+<BR>
+<LI><A ID="tex2html702"
+  HREF="node68.html">Modular Implementation</A>
+<UL>
+<LI><A ID="tex2html703"
+  HREF="node70.html">The Tree Management Module</A>
+<LI><A ID="tex2html704"
+  HREF="node71.html">The Node Processing Module</A>
+<LI><A ID="tex2html705"
+  HREF="node72.html">The Cut Generation Module</A>
+<LI><A ID="tex2html706"
+  HREF="node73.html">The Cut Management Module</A>
+</UL>
+<BR>
+<LI><A ID="tex2html707"
+  HREF="node74.html">Algorithm Summary</A>
+</UL>
+<!--End of Table of Child-Links-->
+
+<DIV CLASS="navigation"><HR>
+<!--Navigation Panel-->
+<A
+ HREF="node70.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up_g.png"> 
+<A
+ HREF="node69.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html694"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A>  
+<BR>
+<B> Next:</B> <A
+ HREF="node70.html">The Tree Management Module</A>
+<B> Previous:</B> <A
+ HREF="node69.html">The Master Module</A>
+ &nbsp; <B>  <A ID="tex2html695"
+  HREF="node1.html">Contents</A></B> </DIV>
+<!--End of Navigation Panel-->
+
+</BODY>
+</HTML>
