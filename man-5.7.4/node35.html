@@ -1,0 +1,81 @@
+<!DOCTYPE HTML>
+
+<!--Converted with LaTeX2HTML 2026 (Released January 1, 2026) -->
+<HTML lang="en">
+<HEAD>
+<TITLE>Building in a Windows Terminal</TITLE>
+
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=iso-8859-1">
+<META NAME="viewport" CONTENT="width=device-width, initial-scale=1.0">
+<META NAME="Generator" CONTENT="LaTeX2HTML v2026">
+
+<LINK REL="STYLESHEET" HREF="man.css">
+
+<LINK REL="next" HREF="node36.html">
+<LINK REL="previous" HREF="node34.html">
+<LINK REL="next" HREF="node33.html">
+</HEAD>
+
+<BODY >
+
+<DIV CLASS="navigation"><!--Navigation Panel-->
+<A
+ HREF="node33.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up_g.png"> 
+<A
+ HREF="node34.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html536"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A>  
+<BR>
+<B> Next:</B> <A
+ HREF="node33.html">Building SYMPHONY Applications</A>
+<B> Previous:</B> <A
+ HREF="node34.html">Building With the MSVC++</A>
+ &nbsp; <B>  <A ID="tex2html537"
+  HREF="node1.html">Contents</A></B> 
+<BR>
+<BR></DIV>
+<!--End of Navigation Panel-->
+
+<H4><A ID="SECTION0+0+3+2+3+4+2+0">
+Building in a Windows Terminal</A>
+</H4>
+
+<UL>
+<LI>Open a command terminal (choose 
+<FONT COLOR="#a52a2a"><SPAN  CLASS="texttt">Run</SPAN></FONT> on the Start menu and type
+
+<FONT COLOR="#a52a2a"><SPAN  CLASS="texttt">cmd</SPAN></FONT> in the dialogue box) and type
+
+<PRE>
+ devenv xxx.sln /Build "Win32|Release"
+</PRE> 
+where 
+<FONT COLOR="#a52a2a"><SPAN  CLASS="texttt">xxx</SPAN></FONT> is the name of the application. This will create the
+release version of the application executable, as above. 
+
+<P>
+</LI>
+<LI>To test the executable, type 
+
+<PRE>
+ Debug\xxx.exe -F ..\..\sample.xxx
+</PRE>
+</LI>
+<LI>If the source files for the application are modified, type 
+
+<PRE>
+ devenv user.sln /Rebuild "Win32|Release"
+</PRE>
+in order to clean and rebuild everything.
+</LI>
+</UL> 
+
+<P>
+<BR><HR>
+
+</BODY>
+</HTML>

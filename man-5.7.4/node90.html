@@ -1,0 +1,70 @@
+<!DOCTYPE HTML>
+
+<!--Converted with LaTeX2HTML 2026 (Released January 1, 2026) -->
+<HTML lang="en">
+<HEAD>
+<TITLE>The Cut Generation Module</TITLE>
+
+<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=iso-8859-1">
+<META NAME="viewport" CONTENT="width=device-width, initial-scale=1.0">
+<META NAME="Generator" CONTENT="LaTeX2HTML v2026">
+
+<LINK REL="STYLESHEET" HREF="man.css">
+
+<LINK REL="next" HREF="node91.html">
+<LINK REL="previous" HREF="node86.html">
+<LINK REL="next" HREF="node93.html">
+</HEAD>
+
+<BODY >
+
+<DIV CLASS="navigation"><!--Navigation Panel-->
+<A
+ HREF="node93.html">
+<IMG WIDTH="37" HEIGHT="24" ALT="next" SRC="next.png"></A> 
+<IMG WIDTH="26" HEIGHT="24" ALT="up" SRC="up_g.png"> 
+<A
+ HREF="node89.html">
+<IMG WIDTH="63" HEIGHT="24" ALT="previous" SRC="prev.png"></A> 
+<A ID="tex2html788"
+  HREF="node1.html">
+<IMG WIDTH="65" HEIGHT="24" ALT="contents" SRC="contents.png"></A>  
+<BR>
+<B> Next:</B> <A
+ HREF="node93.html">Using Multiple Pools</A>
+<B> Previous:</B> <A
+ HREF="node89.html">The Two-Phase Algorithm</A>
+ &nbsp; <B>  <A ID="tex2html789"
+  HREF="node1.html">Contents</A></B> 
+<BR>
+<BR></DIV>
+<!--End of Navigation Panel-->
+
+<H2><A ID="SECTION0+0+5+4+4+0">
+The Cut Generation Module</A>
+</H2>
+
+<P>
+To implement the cut generator process, the user must provide a
+function that accepts an LP solution and returns cuts violated by that
+solution to the NP module. In parallel configurations, each cut is
+returned immediately to the NP module, rather than being passed back
+as a group once the function exits. This allows the LP to begin adding
+cuts and solving the current relaxation before the cut generator is
+finished if desired. Parameters controlling if and when the LP should
+begin solving the relaxation before the cut generator is finished can
+be set by the user.
+
+<P>
+SYMPHONY generates generic cutting planes using the Cut Generator Library,
+also available from 
+<A ID="tex2html31"
+  HREF="https://github.com/coin-or/Cgl">COIN-OR</A>
+The CGL can be used to generate cuts in cases where problem-specific cutting
+planes are not available or not implemented yet. 
+
+<P>
+<BR><HR>
+
+</BODY>
+</HTML>
