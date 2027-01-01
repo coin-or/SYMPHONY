@@ -1,11 +1,11 @@
-# SYMPHONY 5.6
+# SYMPHONY 5.6.20
 
 [![A COIN-OR Project](https://coin-or.github.io/coin-or-badge.png)](https://www.coin-or.org)
 
 Projects such as this one are maintained by a small group of volunteers under
 the auspices of the non-profit [COIN-OR Foundation](https://www.coin-or.org)
 and we need your help! Please consider [sponsoring our
-activities](https://github.com/sponsors/coin-or).
+activities](https://github.com/sponsors/coin-or) or [volunteering](mailto:volunteer@coin-or.org) to help!
 
 [![Latest Release](https://img.shields.io/github/v/release/coin-or/SYMPHONY?sort=semver)](https://github.com/coin-or/SYMPHONY/releases)
 
@@ -43,9 +43,9 @@ Paper: http://dx.doi.org/10.1007/0-387-23529-9_5
 
 ## CURRENT BUILD STATUS
 
-[![Windows Builds](https://github.com/coin-or/SYMPHONY/actions/workflows/windows-ci.yml/badge.svg?branch=stable/5.6)](https://github.com/coin-or/SYMPHONY/actions/workflows/windows-ci.yml?query=branch%3Astable/5.6)
+[![Windows Builds](https://github.com/coin-or/SYMPHONY/actions/workflows/windows-ci.yml/badge.svg?branch=releases/5.6.20)](https://github.com/coin-or/SYMPHONY/actions/workflows/windows-ci.yml?query=branch%3Areleases/5.6.20)
 
-[![Linux and MacOS Builds](https://github.com/coin-or/SYMPHONY/actions/workflows/linux-ci.yml/badge.svg?branch=stable/5.6)](https://github.com/coin-or/SYMPHONY/actions/workflows/linux-ci.yml?query=branch%3Astable/5.6)
+[![Linux and MacOS Builds](https://github.com/coin-or/SYMPHONY/actions/workflows/linux-ci.yml/badge.svg?branch=releases/5.6.20)](https://github.com/coin-or/SYMPHONY/actions/workflows/linux-ci.yml?query=branch%3Areleases/5.6.20)
 
 ## DOWNLOAD
 
@@ -57,7 +57,7 @@ available [here](https://coin-or.github.io/user_introduction.html).
 
 There is a Docker image that provides SYMPHONY, as well as other projects
 in the [COIN-OR Optimization
-Suite](https://github.com/coin-or/COIN-OR-OptimizationSuite) [here](https://hub.docker.com/repository/docker/coinor/coin-or-optimization-suite)
+Suite](https://github.com/coin-or/COIN-OR-OptimizationSuite) [here](https://hub.docker.com/r/coinor/coin-or-optimization-suite).
 
 ### Binaries
 
@@ -67,38 +67,12 @@ releases in Github
 are archived as part of SYMPHONY
 [here](https://www.coin-or.org/download/binary/SYMPHONY).
 
- * *Linux* (see https://repology.org/project/coin-or-symphony/versions for a complete listing): 
-   * arch:
-     ```
-     $ sudo pacman -S  coin-or-symphony
-     ```
-   * Debian/Ubuntu:
-     ```
-     $ sudo apt-get install  coinor-symphony coinor-libsymphony-dev
-     ```
-   * Fedora/Redhat/CentOS:
-     ```
-     $ sudo yum install  coin-or-SYMPHONY coin-or-SYMPHONY-devel
-     ```
-   * freebsd:
-     ```
-     $ sudo pkg install math/symphony
-     ```
-   * linuxbrew:
-     ```
-     $ brew install symphony
-     ```
  * *Windows*: The easiest way to get SYMPHONY on Windows is to download an archive as described above.
- * *Mac OS X*: The easiest way to get SYMPHONY on Mac OS X is through [Homebrew](https://brew.sh).
-     ```
-     $ brew tap coin-or-tools/coinor
-     $ brew install coin-or-tools/coinor/symphony
-     ```
 
 Due to license incompatibilities, pre-compiled binaries lack some 
 functionality. If binaries are not available for your platform for the latest 
 version and you would like to request them to be built and posted, feel free 
-to let us know on the mailing list. 
+to open a discussion on Github. 
 
 ### Source
 
@@ -116,7 +90,7 @@ SYMPHONY has a number of dependencies, which are detailed in
 automatically downloaded when obtaining the source with `coinbrew`. For some
 of the remaining third-party dependencies, automatic download scripts and
 build wrappers are provided (and will also be automatically run for required
-and recommended dependencies), while other libraries that are aeasy to obtain
+and recommended dependencies), while other libraries that are easy to obtain
 must be installed using an appropriate package manager (or may come with your
 OS by default). 
 
@@ -131,7 +105,7 @@ following on the command line.
 ```
 wget https://raw.githubusercontent.com/coin-or/coinbrew/master/coinbrew
 chmod u+x coinbrew
-./coinbrew fetch SYMPHONY@5.6
+./coinbrew fetch SYMPHONY@5.6.20
 ./coinbrew build SYMPHONY
 ```
 For more detailed instructions on coinbrew, see https://coin-or.github.io/coinbrew.
@@ -141,7 +115,7 @@ The `coinbrew` script will fetch the additional projects specified in the Depend
 
  * Download the source code, e.g., by cloning the git repo https://github.com/coin-or/SYMPHONY
  * Download and install the source code for the dependencies listed in [config.yml](.coin-or/config.yml)
- * Build the code as follows (make sure to set PKG_CONFIG_PTH to install directory for dependencies).
+ * Build the code as follows (make sure to set `PKG_CONFIG_PATH` to the `lib/pkgconfig` directory of the installation of the dependencies).
 
 ```
 ./configure -C
